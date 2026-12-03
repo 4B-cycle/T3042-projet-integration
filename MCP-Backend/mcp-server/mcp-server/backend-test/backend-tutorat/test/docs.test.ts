@@ -17,13 +17,13 @@ describe("documentation Swagger", () => {
     expect(reponse.json().openapi).toBe("3.0.3");
   });
 
-  it("documente les 11 routes métier + /health", () => {
+  it("documente toutes les routes métier + /health", () => {
     const methodes = ["get", "post", "put", "patch", "delete"] as const;
     let total = 0;
     for (const chemin of Object.values(openapiDocument.paths)) {
       for (const m of methodes) if (chemin?.[m]) total++;
     }
     // Si tu ajoutes une route, mets à jour openapi.ts ET ce nombre.
-    expect(total).toBe(14);
+    expect(total).toBe(17);
   });
 });

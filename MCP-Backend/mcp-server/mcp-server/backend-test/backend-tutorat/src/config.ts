@@ -17,6 +17,9 @@ const schema = z.object({
   OPENWEBUI_JWT_SECRET: z.string().min(16, "OPENWEBUI_JWT_SECRET doit faire au moins 16 caractères"),
   // Nom de l'en-tête qui porte ce JWT (FORWARD_USER_INFO_HEADER_JWT dans Open WebUI).
   OPENWEBUI_JWT_HEADER: z.string().default("X-OpenWebUI-User-Jwt").transform((nom) => nom.toLowerCase()),
+  // Adresse que le NAVIGATEUR de l'étudiant atteint pour ouvrir son dashboard (pas "localhost" si le
+  // backend tourne sur un autre PC), ex. http://192.168.1.20:8001. Facultatif : sans valeur, http://localhost:PORT.
+  DASHBOARD_URL_PUBLIQUE: z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional()),
   DATABASE_URL: z.string().min(1),
   AGENDA_HOTE_AUTORISE: z.string().default("moodle.ephec.be"),
   // Swagger UI sur /docs. Mettre "false" en production pour ne pas exposer la documentation.

@@ -543,6 +543,121 @@
         }
       }
     },
+    "/etudiants/{id}/chapitres": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EtudiantId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Progression"
+        ],
+        "summary": "Progression chapitre par chapitre (pourcentage de maîtrise)",
+        "description": "Un chapitre est un cours ; ses exercices lui sont rattachés (`exercice.cours_id`). Pour chaque chapitre : pourcentage de maîtrise, statut, détail par niveau et un carré par exercice. Seul le dernier résultat de chaque exercice compte ; un exercice pas encore fait vaut 0 ; le niveau sert de poids. Un étudiant sans résultat obtient 0 % partout (rien n'est créé).",
+        "responses": {
+          "200": {
+            "description": "Progression de l'étudiant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Chapitres"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/etudiants/{id}/dashboard/lien": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/EtudiantId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Progression"
+        ],
+        "summary": "Fabriquer le lien vers le dashboard visuel",
+        "description": "Renvoie une adresse signée, valable 15 minutes et liée à cet étudiant seul. L'adresse de base vient de `DASHBOARD_URL_PUBLIQUE` (ce que le navigateur de l'étudiant doit pouvoir atteindre).",
+        "responses": {
+          "201": {
+            "description": "Lien créé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LienDashboard"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalide"
+          },
+          "401": {
+            "$ref": "#/components/responses/NonAutorise"
+          },
+          "403": {
+            "$ref": "#/components/responses/Interdit"
+          }
+        }
+      }
+    },
+    "/dashboard": {
+      "get": {
+        "tags": [
+          "Progression"
+        ],
+        "summary": "Page du dashboard (HTML)",
+        "description": "Route publique : pas d'en-têtes d'authentification, l'accès se fait avec le lien signé fabriqué par `POST /etudiants/{id}/dashboard/lien`. Page sans JavaScript, servie avec une politique de sécurité stricte.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "t",
+            "in": "query",
+            "required": true,
+            "description": "Jeton signé contenu dans le lien (valable 15 minutes)",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page HTML du dashboard",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Lien invalide ou expiré (page HTML d'explication)",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cours": {
       "get": {
         "tags": [
@@ -695,6 +810,227 @@
       }
     },
     "schemas": {
+      "LienDashboard": {
+        "type": "object",
+        "required": [
+          "url",
+          "expire_a",
+          "valable_secondes"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "http://192.168.1.20:8001/dashboard?t=eyJhbGciOi..."
+          },
+          "expire_a": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "valable_secondes": {
+            "type": "integer",
+            "example": 900
+          }
+        }
+      },
+      "CaseExercice": {
+        "type": "object",
+        "required": [
+          "exercice_id",
+          "niveau",
+          "etat",
+          "tentatives",
+          "score"
+        ],
+        "properties": {
+          "exercice_id": {
+            "type": "integer"
+          },
+          "niveau": {
+            "type": "integer",
+            "description": "1 (facile) à 3 (difficile)"
+          },
+          "etat": {
+            "type": "string",
+            "enum": [
+              "reussi",
+              "a_retravailler",
+              "pas_fait"
+            ]
+          },
+          "tentatives": {
+            "type": "integer"
+          },
+          "score": {
+            "type": "integer",
+            "nullable": true
+          }
+        }
+      },
+      "Chapitre": {
+        "type": "object",
+        "required": [
+          "cours_id",
+          "titre",
+          "matiere",
+          "maitrise",
+          "statut",
+          "exercices_total",
+          "exercices_tentes",
+          "exercices_reussis",
+          "tentatives",
+          "derniere_activite",
+          "par_niveau",
+          "cases"
+        ],
+        "properties": {
+          "cours_id": {
+            "type": "integer",
+            "nullable": true,
+            "description": "null = « Exercices généraux » d'une matière"
+          },
+          "titre": {
+            "type": "string",
+            "example": "Le modèle OSI"
+          },
+          "matiere": {
+            "type": "string",
+            "example": "réseau"
+          },
+          "maitrise": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100,
+            "description": "null si le chapitre n'a aucun exercice"
+          },
+          "statut": {
+            "type": "string",
+            "enum": [
+              "sans_exercice",
+              "pas_commence",
+              "a_travailler",
+              "en_progres",
+              "acquis"
+            ]
+          },
+          "exercices_total": {
+            "type": "integer"
+          },
+          "exercices_tentes": {
+            "type": "integer"
+          },
+          "exercices_reussis": {
+            "type": "integer"
+          },
+          "tentatives": {
+            "type": "integer"
+          },
+          "derniere_activite": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "par_niveau": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "niveau",
+                "total",
+                "reussis"
+              ],
+              "properties": {
+                "niveau": {
+                  "type": "integer"
+                },
+                "total": {
+                  "type": "integer"
+                },
+                "reussis": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "cases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CaseExercice"
+            }
+          }
+        }
+      },
+      "Chapitres": {
+        "type": "object",
+        "required": [
+          "genere_le",
+          "maitrise_globale",
+          "chapitres_total",
+          "chapitres_acquis",
+          "exercices_total",
+          "exercices_tentes",
+          "exercices_reussis",
+          "tentatives",
+          "matieres"
+        ],
+        "properties": {
+          "genere_le": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "maitrise_globale": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100
+          },
+          "chapitres_total": {
+            "type": "integer",
+            "description": "Chapitres qui ont au moins un exercice"
+          },
+          "chapitres_acquis": {
+            "type": "integer"
+          },
+          "exercices_total": {
+            "type": "integer"
+          },
+          "exercices_tentes": {
+            "type": "integer"
+          },
+          "exercices_reussis": {
+            "type": "integer"
+          },
+          "tentatives": {
+            "type": "integer"
+          },
+          "matieres": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "matiere",
+                "maitrise",
+                "chapitres"
+              ],
+              "properties": {
+                "matiere": {
+                  "type": "string"
+                },
+                "maitrise": {
+                  "type": "integer",
+                  "nullable": true
+                },
+                "chapitres": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Chapitre"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "Erreur": {
         "type": "object",
         "required": [

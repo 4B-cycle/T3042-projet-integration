@@ -10,6 +10,7 @@ import { rappelsRoutes } from "./routes/rappels.js";
 import { tutoratRoutes } from "./routes/tutorat.js";
 import { examensRoutes } from "./routes/examens.js";
 import { resultatsRoutes } from "./routes/resultats.js";
+import { dashboardPageRoute, dashboardRoutes } from "./routes/dashboard.js";
 
 /** Construit l'application (séparée de server.ts pour pouvoir la tester sans ouvrir de port). */
 export async function buildApp() {
@@ -46,6 +47,10 @@ export async function buildApp() {
   // Route publique, sans jeton : pour vérifier que le serveur tourne (Docker, supervision).
   app.get("/health", async () => ({ status: "ok" }));
 
+  // Page du dashboard, publique MAIS accessible seulement avec un lien signé et temporaire
+  // (fabriqué par POST /etudiants/{id}/dashboard/lien) : voir routes/dashboard.ts.
+  await app.register(dashboardPageRoute);
+
   // Tout ce qui est enregistré dans ce bloc passe d'abord par verifierToken : il identifie l'appelant
   // (étudiant ou service) et refuse (403) l'accès aux données d'un autre étudiant.
   await app.register(async (protege) => {
@@ -55,6 +60,7 @@ export async function buildApp() {
     await protege.register(tutoratRoutes);
     await protege.register(examensRoutes);
     await protege.register(resultatsRoutes);
+    await protege.register(dashboardRoutes);
   });
 
   return app;

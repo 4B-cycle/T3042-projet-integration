@@ -62,6 +62,9 @@ model Cours {
   matiere String
   resume  String
 
+  // Un cours = un chapitre : les exercices qui lui sont rattachés servent au dashboard de progression.
+  exercices Exercice[]
+
   @@index([matiere])
   @@map("cours")
 }
@@ -77,7 +80,13 @@ model Exercice {
   examen    Examen? @relation(fields: [examenId], references: [id], onDelete: Cascade)
   resultats Resultat[]
 
+  // Chapitre (cours) auquel appartient l'exercice. Facultatif : sans chapitre, l'exercice est regroupé
+  // par matière dans le dashboard. Si le cours est supprimé, l'exercice reste (coursId repasse à null).
+  coursId   Int?    @map("cours_id")
+  cours     Cours?  @relation(fields: [coursId], references: [id], onDelete: SetNull)
+
   @@index([matiere, niveau])
+  @@index([coursId])
   @@map("exercice")
 }
 
