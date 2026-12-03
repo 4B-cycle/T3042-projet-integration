@@ -79,17 +79,24 @@ Configuration (variables d'environnement)
 import asyncio  # lancer la boucle automatique en tâche de fond
 import base64  # décoder le contenu du JWT d'identité
 import json  # lire le contenu du JWT (c'est du JSON)
+import logging  # journaliser les erreurs techniques sans exposer les secrets
 import os  # lire les variables d'environnement (os.getenv)
 import re  # vérifier qu'un identifiant d'étudiant ne contient que des caractères sûrs
 import secrets  # générer un nom de sujet ntfy impossible à deviner
 from contextlib import asynccontextmanager  # pour écrire le "lifespan" (démarrage / arrêt du serveur)
 from datetime import date, datetime, timedelta  # vérifier et comparer les dates
 from typing import NamedTuple  # petite structure "id + jeton" pour l'étudiant identifié
-from urllib.parse import urlparse  # découper une URL pour vérifier son adresse
+from urllib.parse import urljoin, urlparse  # résoudre et vérifier les URL de redirection
 
-import httpx2  # client HTTP (déjà installé avec la librairie mcp) pour appeler le backend
+import httpx  # client HTTPX standard pour Moodle, le backend et ntfy
 from icalendar import Calendar  # lire le format iCal (.ics) du calendrier Moodle
 from mcp.server.mcpserver import Context, MCPServer  # MCPServer = le serveur, Context = infos sur la requête en cours
+
+logging.basicConfig(
+    level=os.getenv("LOG_LEVEL", "INFO").upper(),
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("ai-student-assistant")
 
 # --- Configuration -----------------------------------------------------------
 
@@ -194,7 +201,7 @@ async def appeler_backend(methode: str, chemin: str, *, identite: Identite | Non
         chemin: la route, ex. "/etudiants/1/rappels".
         identite: l'étudiant au nom duquel on agit (outils du chat), ou None pour la boucle automatique.
             Le paramètre est obligatoire et nommé exprès : on ne peut pas l'oublier sans erreur.
-        **options: passées telles quelles à httpx2 (json=..., params=...).
+        **options: passées telles quelles à httpx (json=..., params=...).
     """
     if identite is not None:
         # Appel fait au nom d'un étudiant : jeton "étudiant" + JWT signé par Open WebUI.
@@ -206,10 +213,11 @@ async def appeler_backend(methode: str, chemin: str, *, identite: Identite | Non
     try:
         # "async with" ouvre le client puis le ferme proprement à la fin du bloc.
         # timeout=10 : on n'attend pas plus de 10 s un backend qui ne répond pas.
-        async with httpx2.AsyncClient(base_url=BACKEND_URL, headers=entetes, timeout=10) as client:
+        async with httpx.AsyncClient(base_url=BACKEND_URL, headers=entetes, timeout=10) as client:
             reponse = await client.request(methode, chemin, **options)  # envoie la requête et attend la réponse
-    except httpx2.HTTPError:  # backend éteint, mauvaise adresse, délai dépassé…
-        return "Le serveur de données est injoignable pour le moment."
+    except httpx.HTTPError as erreur:  # backend éteint, mauvaise adresse, délai dépassé…
+        logger.warning("Backend inaccessible (%s %s) : %s", methode, chemin, type(erreur).__name__)
+        return f"Le serveur de données est injoignable ({type(erreur).__name__})."
     if reponse.status_code == 404:  # la ressource demandée n'existe pas
         return "Élément introuvable."
     if reponse.status_code == 401:  # jeton incorrect, ou JWT d'identité manquant / expiré (valable 5 minutes)
@@ -217,89 +225,219 @@ async def appeler_backend(methode: str, chemin: str, *, identite: Identite | Non
     if reponse.status_code == 403:  # l'étudiant essaie d'atteindre des données qui ne sont pas les siennes
         return "Accès refusé : ces données ne sont pas accessibles à cet étudiant."
     if reponse.status_code >= 400:  # toute autre erreur (400 données invalides, 500 bug backend…)
-        return f"Le serveur de données a refusé la demande (code {reponse.status_code})."
+        logger.warning("Backend HTTP %s sur %s %s", reponse.status_code, methode, chemin)
+        return f"Le serveur de données a refusé la demande (code HTTP {reponse.status_code})."
     if not reponse.content:  # ex. un DELETE qui répond 204 sans contenu
         return {}
-    return reponse.json()  # transforme le texte JSON en dict / list Python
+    try:
+        return reponse.json()  # transforme le texte JSON en dict / list Python
+    except ValueError:
+        logger.error("Réponse JSON invalide du backend (%s %s, HTTP %s)", methode, chemin, reponse.status_code)
+        return "Le serveur de données a renvoyé une réponse illisible."
 
 
 # --- Rappels automatiques : calendrier Moodle + notifications ------------------
 
 
 def lire_agenda_ical(contenu: bytes) -> list[dict]:
-    """Transforme un fichier iCal (.ics) en liste d'événements à venir.
+    """Parse un flux iCalendar et renvoie les événements futurs dans les 60 jours.
 
-    Renvoie : [{"uid": "...", "titre": "...", "date_heure": "2026-11-05 14:00"}, ...]
+    Les dates envoyées au backend sont des dates locales sans fuseau, conformément
+    au format historique des rappels. Les événements récurrents (RRULE) restent
+    volontairement ignorés : leur expansion nécessite de traiter aussi RDATE/EXDATE.
     """
-    maintenant = datetime.now()  # heure locale de la machine
-    limite = maintenant + timedelta(days=AGENDA_JOURS)  # on ignore ce qui est plus loin
+    if not contenu or not contenu.strip():
+        raise ValueError("Le flux iCal est vide.")
+
+    calendrier = Calendar.from_ical(contenu)
+    maintenant = datetime.now()
+    limite = maintenant + timedelta(days=AGENDA_JOURS)
     evenements = []
-    for ev in Calendar.from_ical(contenu).walk("VEVENT"):  # VEVENT = un événement dans le format iCal
-        if ev.get("RRULE"):  # événement répété (cours chaque lundi…) : ce n'est pas une échéance, on l'ignore
-            continue
-        if str(ev.get("STATUS", "")).upper() == "CANCELLED":  # événement annulé
-            continue
-        debut = ev.decoded("DTSTART")  # date (journée entière) ou datetime (avec heure)
-        if isinstance(debut, datetime):  # attention : datetime est AUSSI une date, on le teste en premier
-            if debut.tzinfo is not None:  # heure avec fuseau (UTC chez Moodle)
-                debut = debut.astimezone().replace(tzinfo=None)  # -> heure locale, sans fuseau, comme le backend
-        elif isinstance(debut, date):  # journée entière : on choisit une heure fixe
-            debut = datetime.combine(debut, datetime.min.time()).replace(hour=HEURE_JOURNEE_ENTIERE)
-        if not maintenant <= debut <= limite:  # déjà passé ou trop loin
-            continue
-        evenements.append({
-            "uid": str(ev.get("UID")),  # identifiant unique Moodle : permet de reconnaître l'événement à la prochaine lecture
-            "titre": str(ev.get("SUMMARY", "Sans titre")),
-            "date_heure": debut.isoformat(" ", "minutes"),  # même format que les rappels manuels
-        })
+
+    for index, ev in enumerate(calendrier.walk("VEVENT"), start=1):
+        try:
+            if ev.get("RRULE"):
+                continue
+            if str(ev.get("STATUS", "")).upper() == "CANCELLED":
+                continue
+            if ev.get("DTSTART") is None:
+                logger.warning("Événement iCal #%s ignoré : DTSTART absent", index)
+                continue
+
+            debut = ev.decoded("DTSTART")
+            if isinstance(debut, datetime):
+                if debut.tzinfo is not None:
+                    debut = debut.astimezone().replace(tzinfo=None)
+            elif isinstance(debut, date):
+                debut = datetime.combine(
+                    debut, datetime.min.time()
+                ).replace(hour=HEURE_JOURNEE_ENTIERE)
+            else:
+                logger.warning("Événement iCal #%s ignoré : type DTSTART inattendu (%s)", index, type(debut).__name__)
+                continue
+
+            if not maintenant <= debut <= limite:
+                continue
+
+            uid = str(ev.get("UID") or "").strip()
+            if not uid:
+                logger.warning("Événement iCal #%s ignoré : UID absent", index)
+                continue
+
+            evenements.append({
+                "uid": uid,
+                "titre": str(ev.get("SUMMARY", "Sans titre")),
+                "date_heure": debut.isoformat(" ", "minutes"),
+            })
+        except (ValueError, TypeError, KeyError, AttributeError) as erreur:
+            logger.warning("Événement iCal #%s ignoré (%s)", index, type(erreur).__name__)
+
     return evenements
 
 
+def message_erreur_sans_secret(erreur: Exception) -> str:
+    """Retourne un message technique en masquant le jeton Moodle s'il apparaît dans l'URL."""
+    return re.sub(r"(?i)(authtoken=)[^&\\s]+", r"\\1[MASQUÉ]", str(erreur))
+
+
 async def synchroniser_agenda(etudiant_id: str, url_ical: str, identite: Identite | None) -> str:
-    """Recopie le calendrier Moodle de l'étudiant dans ses rappels.
+    """Télécharge, parse et synchronise le calendrier Moodle dans les rappels.
 
-    identite : l'étudiant qui a demandé la synchro (outil du chat), ou None quand c'est la boucle automatique.
-
-    - événement nouveau   -> rappel créé
-    - événement déplacé   -> rappel mis à jour (et il sera de nouveau notifié)
-    - événement supprimé  -> rappel supprimé
-    Les rappels créés à la main (uid_externe = null) ne sont jamais touchés.
+    Les erreurs sont distinguées dans les logs et dans le résultat utilisateur.
+    Ne jamais journaliser l'URL complète : elle contient le paramètre authtoken.
     """
     try:
-        async with httpx2.AsyncClient(timeout=20, follow_redirects=True) as client:
-            reponse = await client.get(url_ical)
-        reponse.raise_for_status()  # transforme une erreur HTTP (404, 403…) en exception
-        evenements = lire_agenda_ical(reponse.content)
-    except Exception:  # réseau, adresse révoquée, fichier illisible… : on ne fait planter ni l'outil ni la boucle
-        return "Impossible de lire le calendrier Moodle (URL incorrecte ou expirée ?)."
+        adresse = urlparse(url_ical)
+        port = adresse.port
+    except (TypeError, ValueError):
+        return "URL Moodle invalide : vérifie l'URL complète copiée depuis Moodle."
+    if adresse.scheme != "https" or adresse.hostname != AGENDA_HOTE_AUTORISE:
+        return "URL Moodle refusée : seule une URL HTTPS de moodle.ephec.be est acceptée."
+    if adresse.username or adresse.password or port not in (None, 443):
+        return "URL Moodle refusée : identifiants intégrés ou port non autorisé."
+
+    try:
+        timeout = httpx.Timeout(20.0, connect=10.0)
+        async with httpx.AsyncClient(
+            timeout=timeout,
+            follow_redirects=False,  # redirections suivies manuellement pour empêcher un changement d'hôte
+            headers={
+                "User-Agent": "AI-Student-Assistant/1.0 (Moodle iCalendar sync)",
+                "Accept": "text/calendar, text/plain;q=0.9, */*;q=0.1",
+            },
+        ) as client:
+            url_courante = url_ical
+            reponse = None
+            for _ in range(6):  # URL initiale + maximum cinq redirections
+                reponse = await client.get(url_courante)
+                if reponse.status_code not in (301, 302, 303, 307, 308):
+                    break
+                destination = reponse.headers.get("location")
+                if not destination:
+                    return "Moodle a renvoyé une redirection sans destination."
+                url_suivante = urljoin(url_courante, destination)
+                cible = urlparse(url_suivante)
+                try:
+                    port_cible = cible.port
+                except ValueError:
+                    return "Moodle a renvoyé une URL de redirection invalide."
+                if (
+                    cible.scheme != "https"
+                    or cible.hostname != AGENDA_HOTE_AUTORISE
+                    or cible.username
+                    or cible.password
+                    or port_cible not in (None, 443)
+                ):
+                    logger.warning("Redirection Moodle refusée : destination hors hôte autorisé")
+                    return "Moodle a redirigé vers une adresse non autorisée ; téléchargement interrompu."
+                url_courante = url_suivante
+            else:
+                return "Moodle a effectué trop de redirections ; téléchargement interrompu."
+
+        if reponse is None:
+            return "Aucune réponse reçue de Moodle."
+
+        if reponse.status_code >= 400:
+            logger.warning("Moodle a répondu HTTP %s lors du téléchargement iCal", reponse.status_code)
+            if reponse.status_code in (401, 403):
+                return f"Moodle refuse l'accès au calendrier (HTTP {reponse.status_code}). Vérifie que l'URL iCal est complète et que son jeton n'a pas expiré."
+            if reponse.status_code == 404:
+                return "Moodle ne trouve pas ce calendrier (HTTP 404). Vérifie l'URL iCal."
+            return f"Moodle n'a pas fourni le calendrier (HTTP {reponse.status_code})."
+
+        contenu = reponse.content
+        debut_contenu = contenu.lstrip()[:200].lower()
+        if debut_contenu.startswith((b"<!doctype html", b"<html", b"<head", b"<body")):
+            logger.warning("Moodle a renvoyé une page HTML au lieu d'un flux iCal (HTTP %s)", reponse.status_code)
+            return "Moodle a renvoyé une page HTML au lieu du calendrier. L'URL peut être incomplète, expirée ou rediriger vers la connexion Moodle."
+
+        evenements = lire_agenda_ical(contenu)
+        logger.info("Calendrier Moodle téléchargé et parsé : %s événement(s) retenu(s)", len(evenements))
+
+    except httpx.TimeoutException:
+        logger.error("Timeout Moodle pendant le téléchargement iCal")
+        return "Le téléchargement du calendrier Moodle a expiré (timeout). Réessaie dans quelques instants."
+    except httpx.SSLError as erreur:
+        logger.error("Erreur SSL Moodle : %s", message_erreur_sans_secret(erreur))
+        return "La connexion sécurisée à Moodle a échoué (erreur SSL/certificat)."
+    except httpx.RequestError as erreur:
+        logger.error("Erreur réseau Moodle (%s) : %s", type(erreur).__name__, message_erreur_sans_secret(erreur))
+        return f"Moodle est inaccessible pour le moment (erreur réseau : {type(erreur).__name__})."
+    except (ValueError, TypeError, KeyError) as erreur:
+        logger.error("Flux iCal Moodle invalide (%s) : %s", type(erreur).__name__, message_erreur_sans_secret(erreur))
+        return f"Le téléchargement a réussi, mais le calendrier iCal est invalide ou illisible ({type(erreur).__name__})."
+    except Exception as erreur:
+        logger.error("Erreur inattendue pendant la lecture du calendrier Moodle (%s) : %s", type(erreur).__name__, message_erreur_sans_secret(erreur))
+        return "Une erreur inattendue est survenue pendant la lecture du calendrier Moodle. Consulte les logs du serveur MCP."
 
     chemin = f"/etudiants/{etudiant_id}/rappels"
     rappels = await appeler_backend("GET", chemin, identite=identite)
-    if isinstance(rappels, str):  # erreur backend
+    if isinstance(rappels, str):
         return rappels
-    # Dictionnaire uid -> rappel : retrouver un rappel à partir de l'événement Moodle en une seule étape.
-    deja_importes = {r["uid_externe"]: r for r in rappels if r.get("uid_externe")}
 
-    crees = modifies = supprimes = 0  # compteurs pour le message final
+    deja_importes = {r["uid_externe"]: r for r in rappels if r.get("uid_externe")}
+    crees = modifies = supprimes = echecs = 0
+
     for ev in evenements:
-        rappel = deja_importes.pop(ev["uid"], None)  # pop : on le retire, ce qui reste à la fin = événements disparus
-        if rappel is None:  # jamais vu : on le crée
-            await appeler_backend("POST", chemin, identite=identite, json={
+        rappel = deja_importes.pop(ev["uid"], None)
+        if rappel is None:
+            resultat = await appeler_backend("POST", chemin, identite=identite, json={
                 "titre": ev["titre"], "date_heure": ev["date_heure"], "uid_externe": ev["uid"],
             })
-            crees += 1
-        elif (rappel["titre"], rappel["date_heure"]) != (ev["titre"], ev["date_heure"]):  # modifié dans Moodle
-            await appeler_backend("PATCH", f"{chemin}/{rappel['id']}", identite=identite, json={
-                "titre": ev["titre"], "date_heure": ev["date_heure"], "palier_notifie": None,  # nouvelle date = on recommence les paliers
+            if isinstance(resultat, str):
+                echecs += 1
+                logger.warning("Échec création rappel Moodle uid=%s : %s", ev["uid"], resultat)
+            else:
+                crees += 1
+        elif (rappel["titre"], str(rappel["date_heure"])[:16]) != (ev["titre"], ev["date_heure"]):
+            resultat = await appeler_backend("PATCH", f"{chemin}/{rappel['id']}", identite=identite, json={
+                "titre": ev["titre"], "date_heure": ev["date_heure"], "palier_notifie": None,
             })
-            modifies += 1
+            if isinstance(resultat, str):
+                echecs += 1
+                logger.warning("Échec modification rappel Moodle id=%s : %s", rappel["id"], resultat)
+            else:
+                modifies += 1
 
-    for rappel in deja_importes.values():  # importés avant, mais absents de l'agenda maintenant
-        if datetime.fromisoformat(rappel["date_heure"]) > datetime.now():  # on garde l'historique des rappels passés
-            await appeler_backend("DELETE", f"{chemin}/{rappel['id']}", identite=identite)
-            supprimes += 1
+    for rappel in deja_importes.values():
+        try:
+            date_rappel = datetime.fromisoformat(str(rappel["date_heure"]))
+        except (ValueError, TypeError):
+            logger.warning("Date de rappel illisible pour id=%s ; suppression ignorée", rappel.get("id"))
+            continue
+        if date_rappel > datetime.now():
+            resultat = await appeler_backend("DELETE", f"{chemin}/{rappel['id']}", identite=identite)
+            if isinstance(resultat, str):
+                echecs += 1
+                logger.warning("Échec suppression rappel Moodle id=%s : %s", rappel["id"], resultat)
+            else:
+                supprimes += 1
 
-    return f"Agenda synchronisé : {crees} ajouté(s), {modifies} modifié(s), {supprimes} supprimé(s)."
+    bilan = f"Agenda synchronisé : {crees} ajouté(s), {modifies} modifié(s), {supprimes} supprimé(s)."
+    if echecs:
+        bilan = f"Synchronisation partielle : {crees} ajouté(s), {modifies} modifié(s), {supprimes} supprimé(s)."
+        bilan += f" {echecs} opération(s) n'ont pas abouti dans le backend."
+    return bilan
 
 
 async def envoyer_notification(sujet_ntfy: str, titre: str, message: str) -> bool:
@@ -310,11 +448,11 @@ async def envoyer_notification(sujet_ntfy: str, titre: str, message: str) -> boo
     Le nom du sujet est secret (généré au hasard) : qui le connaît peut lire les messages.
     """
     try:
-        async with httpx2.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10) as client:
             # Envoi en JSON (et pas en en-têtes HTTP) pour que les accents du titre passent correctement.
             reponse = await client.post(NTFY_URL, json={"topic": sujet_ntfy, "title": titre, "message": message})
         return reponse.status_code < 400
-    except httpx2.HTTPError:
+    except httpx.HTTPError:
         return False
 
 
@@ -388,9 +526,18 @@ mcp = MCPServer(
     name="ai-student-assistant",  # nom affiché dans Open WebUI
     # Consignes générales envoyées au LLM en plus des descriptions d'outils.
     instructions=(
-        "Outils de l'assistant d'étude : rappels, calendrier Moodle, exercices, résultats et progression, "
-        "difficultés et cours. "
-        "Les dates s'écrivent toujours au format AAAA-MM-JJ HH:MM."
+        "Tu es l'assistant étudiant EPHEC et tu dois utiliser les outils MCP disponibles. "
+        "RÈGLE PRIORITAIRE CALENDRIER MOODLE : dès que l'étudiant fournit, colle ou mentionne "
+        "une URL de calendrier Moodle/iCal EPHEC (notamment une URL contenant "
+        "moodle.ephec.be/calendar/export_execute.php), appelle immédiatement connecter_moodle "
+        "avec l'URL complète exacte comme paramètre url_ical. Ne réponds pas par des étapes "
+        "manuelles, ne prétends pas que la connexion est faite sans résultat de l'outil et "
+        "ne demande pas à l'étudiant de configurer Open WebUI. Si l'URL est tronquée ou absente, "
+        "demande uniquement l'URL complète. N'affiche jamais le paramètre authtoken dans ta réponse. "
+        "Si l'étudiant demande de resynchroniser un calendrier déjà connecté, appelle "
+        "synchroniser_agenda_maintenant. Pour les autres demandes, utilise les outils de rappels, "
+        "exercices, résultats, progression, difficultés et cours selon leur description. "
+        "Les dates s'écrivent au format AAAA-MM-JJ HH:MM."
     ),
     lifespan=demarrage_et_arret,  # démarre la boucle des rappels automatiques
 )
@@ -471,18 +618,36 @@ async def supprimer_rappel(id_rappel: int, ctx: Context) -> str:
 
 @mcp.tool()
 async def connecter_moodle(url_ical: str, ctx: Context) -> str:
-    """Connecte le calendrier Moodle de l'étudiant : ses échéances deviennent des rappels
-    automatiquement, et il reçoit un message sur son téléphone avant chaque échéance.
+    """Connecte immédiatement un calendrier Moodle EPHEC fourni par l'étudiant.
 
-    L'étudiant obtient l'URL sur https://moodle.ephec.be/calendar/export.php :
-    « Tous les événements » + « Les 60 prochains jours » > bouton « URL du calendrier ».
+    DÉCLENCHEUR OBLIGATOIRE : appeler cet outil dès que l'étudiant colle ou fournit une URL
+    Moodle iCal, en particulier une URL commençant par
+    https://moodle.ephec.be/calendar/export_execute.php. Ne pas répondre avec des instructions
+    génériques Open WebUI et ne pas demander de manipulations supplémentaires si l'URL est fournie.
+
+    L'outil enregistre l'URL dans le backend puis télécharge et synchronise les événements
+    avec les rappels de l'étudiant. Il conserve le sujet ntfy existant lors d'une reconnexion.
+    Le paramètre authtoken est un secret : ne jamais le recopier dans la réponse.
+
+    Si l'étudiant demande comment obtenir l'URL sans l'avoir fournie, indique le chemin Moodle :
+    Calendrier > Exporter le calendrier > Tous les événements > période souhaitée > URL du calendrier.
 
     Args:
-        url_ical: l'URL du calendrier, commence par https://moodle.ephec.be/calendar/export_execute.php
+        url_ical: URL complète copiée depuis Moodle, sans la modifier ni supprimer ses paramètres.
     """
-    adresse = urlparse(url_ical)  # découpe l'URL : schéma, hôte, chemin…
-    if adresse.scheme != "https" or adresse.hostname != AGENDA_HOTE_AUTORISE:  # protection SSRF (voir en haut)
-        return "Adresse refusée : il faut l'« URL du calendrier » de Moodle EPHEC (https://moodle.ephec.be/...)."
+    try:
+        adresse = urlparse(url_ical)
+        port = adresse.port  # peut lever ValueError si le port est mal formé
+    except (TypeError, ValueError):
+        return "URL Moodle invalide. Colle l'URL complète fournie par Moodle."
+    if (
+        adresse.scheme != "https"
+        or adresse.hostname != AGENDA_HOTE_AUTORISE
+        or adresse.username
+        or adresse.password
+        or port not in (None, 443)
+    ):
+        return "Adresse refusée : il faut l'URL HTTPS du calendrier Moodle EPHEC (moodle.ephec.be)."
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
@@ -491,14 +656,25 @@ async def connecter_moodle(url_ical: str, ctx: Context) -> str:
     # Si l'étudiant avait déjà connecté un agenda, on garde son sujet ntfy :
     # il n'a pas à se réabonner dans l'application.
     ancien = await appeler_backend("GET", chemin, identite=identite)
+    if isinstance(ancien, str) and ancien != "Élément introuvable.":
+        return f"Impossible de vérifier l'agenda déjà enregistré : {ancien}"
     sujet_ntfy = ancien["sujet_ntfy"] if isinstance(ancien, dict) and ancien.get("sujet_ntfy") else (
-        "aisa-" + secrets.token_urlsafe(12)  # ~16 caractères aléatoires : impossible à deviner
+        "aisa-" + secrets.token_urlsafe(12)
     )
 
     resultat = await appeler_backend("PUT", chemin, identite=identite, json={"url_ical": url_ical, "sujet_ntfy": sujet_ntfy})
     if isinstance(resultat, str):  # erreur
         return resultat
-    bilan = await synchroniser_agenda(identite.id, url_ical, identite)  # première synchro tout de suite, sans attendre la boucle
+    bilan = await synchroniser_agenda(identite.id, url_ical, identite)  # première synchro tout de suite
+    if bilan.startswith((
+        "Impossible", "Moodle ", "Le téléchargement", "La connexion",
+        "Une erreur", "URL Moodle", "Le serveur de données",
+        "Accès refusé", "Élément introuvable.", "Synchronisation partielle",
+    )):
+        return (
+            f"L'URL Moodle a été enregistrée, mais la première synchronisation a échoué : {bilan} "
+            "Vérifie l'URL iCal et réessaie avec synchroniser_agenda_maintenant."
+        )
     return (
         f"Agenda connecté. {bilan}\n"
         f"Pour recevoir les rappels sur ton téléphone : installe l'application « ntfy » "
@@ -631,6 +807,76 @@ async def voir_progression(ctx: Context) -> str:
         for m in bilan["par_matiere"]
     ]
     return f"{bilan['total_tentatives']} tentative(s) au total.\n" + "\n".join(lignes)
+
+
+LIBELLES_STATUT = {
+    "acquis": "acquis",
+    "en_progres": "en progrès",
+    "a_travailler": "à travailler",
+    "pas_commence": "pas commencé",
+    "sans_exercice": "pas encore d'exercice",
+}
+
+
+def barre_progression(pourcent: int, largeur: int = 10) -> str:
+    """Petite barre de texte, ex. 60 % -> ▰▰▰▰▰▰▱▱▱▱ (s'affiche dans le chat sans aucune image)."""
+    rempli = max(0, min(largeur, round(pourcent * largeur / 100)))
+    return "▰" * rempli + "▱" * (largeur - rempli)
+
+
+@mcp.tool()
+async def voir_dashboard(ctx: Context) -> str:
+    """Montre à l'étudiant son dashboard : où il en est dans chaque chapitre du cours, en pourcentage.
+
+    À utiliser quand l'étudiant demande son dashboard, où il en est, sa progression par chapitre
+    ou ce qu'il doit réviser en priorité.
+
+    IMPORTANT : recopie dans ta réponse le résumé ET le lien du dashboard visuel, tels quels
+    (le lien est valable 15 minutes ; s'il a expiré, rappelle cet outil pour en obtenir un nouveau).
+    """
+    identite = identite_courante(ctx)
+    if identite is None:
+        return SANS_IDENTITE
+    tableau = await appeler_backend("GET", f"/etudiants/{identite.id}/chapitres", identite=identite)
+    if isinstance(tableau, str):  # erreur : on la transmet telle quelle
+        return tableau
+    if not tableau["matieres"]:
+        return "Aucun cours ni exercice n'est encore enregistré : il n'y a pas encore de dashboard à afficher."
+
+    lignes = []
+    if tableau["maitrise_globale"] is not None:
+        lignes.append(
+            f"**Maîtrise globale : {tableau['maitrise_globale']} %** "
+            f"({tableau['chapitres_acquis']} chapitre(s) acquis sur {tableau['chapitres_total']}, "
+            f"{tableau['exercices_reussis']} exercice(s) réussi(s) sur {tableau['exercices_total']})"
+        )
+    a_reviser = None  # le chapitre le moins maîtrisé parmi ceux qui ne sont pas encore acquis
+    for matiere in tableau["matieres"]:
+        lignes.append("")
+        nom_matiere = matiere["matiere"]
+        lignes.append(f"**{nom_matiere[:1].upper() + nom_matiere[1:]}**")
+        for chapitre in matiere["chapitres"]:
+            if chapitre["maitrise"] is None:
+                lignes.append(f"- {chapitre['titre']} : {LIBELLES_STATUT['sans_exercice']}")
+                continue
+            lignes.append(
+                f"- {chapitre['titre']} : {barre_progression(chapitre['maitrise'])} {chapitre['maitrise']} % "
+                f"({LIBELLES_STATUT[chapitre['statut']]}, {chapitre['exercices_reussis']}/{chapitre['exercices_total']} réussi(s))"
+            )
+            if chapitre["statut"] != "acquis" and (a_reviser is None or chapitre["maitrise"] < a_reviser["maitrise"]):
+                a_reviser = chapitre
+    if a_reviser is not None:
+        lignes.append("")
+        lignes.append(f"À réviser en priorité : **{a_reviser['titre']}** ({a_reviser['maitrise']} %).")
+
+    lien = await appeler_backend("POST", f"/etudiants/{identite.id}/dashboard/lien", identite=identite)
+    lignes.append("")
+    if isinstance(lien, str):  # le résumé reste utile même si le lien n'a pas pu être créé
+        lignes.append(f"Le dashboard visuel n'est pas disponible pour le moment : {lien}")
+    else:
+        minutes = lien["valable_secondes"] // 60
+        lignes.append(f"[Ouvrir mon dashboard visuel]({lien['url']}) (lien valable {minutes} minutes)")
+    return "\n".join(lignes)
 
 
 # --- Outils : cours ----------------------------------------------------------
