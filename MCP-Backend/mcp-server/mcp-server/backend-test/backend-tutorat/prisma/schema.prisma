@@ -1,5 +1,7 @@
 // Schéma de la base (EPIC 17). Contient ce qu'utilisent les outils du MCP (étudiants, rappels, agenda,
-// exercices, difficultés, cours, examens) et la progression (résultats). Planning, notifications... : plus tard.
+// exercices, difficultés, cours, examens) et la progression (résultats).
+// Version 2 : les matières deviennent une table, et les cours / exercices gardent
+// la trace du PDF d'où ils viennent (table document). Planning, notifications... : plus tard.
 
 generator client {
   provider = "prisma-client-js"
@@ -55,50 +57,109 @@ model Agenda {
   @@map("agenda")
 }
 
-// Version simple : "matiere" est un texte. On pourra en faire une table plus tard.
-model Cours {
-  id      Int    @id @default(autoincrement())
-  titre   String
-  matiere String
-  resume  String
+// Une matière (ex. « Électronique analogique », code ELO1).
+// Avant, la matière était un texte recopié dans chaque table : « réseau » et « Réseaux »
+// devenaient deux matières différentes. Maintenant chaque table pointe vers UNE ligne ici.
+model Matiere {
+  id          Int          @id @default(autoincrement())
+  nom         String       @unique // nom affiché, ex. "Électronique analogique"
+  // Nom "normalisé" (minuscules, sans accents) : sert à retrouver la matière
+  // quand le LLM écrit "electronique" ou "ÉLECTRONIQUE". Calculé par le backend.
+  cle         String       @unique
+  code        String?      @unique // code du cours à l'EPHEC, ex. "ELO1" (facultatif)
+  documents   Document[]
+  cours       Cours[]
+  exercices   Exercice[]
+  examens     Examen[]
+  difficultes Difficulte[]
 
-  // Un cours = un chapitre : les exercices qui lui sont rattachés servent au dashboard de progression.
+  @@map("matiere")
+}
+
+enum TypeDocument {
+  COURS
+  EXERCICES
+  LABORATOIRE
+
+  @@map("type_document")
+}
+
+// Un fichier source (PDF de cours, liste d'exercices, carnet de labo).
+// Permet de citer la source : « voir Electronique 1 Cours v2.6.pdf, page 28 ».
+model Document {
+  id        Int          @id @default(autoincrement())
+  titre     String
+  fichier   String       @unique // nom du fichier dans le dossier data/
+  type      TypeDocument
+  nbPages   Int          @map("nb_pages")
+  auteurs   String?
+  matiereId Int          @map("matiere_id")
+  importeLe DateTime     @default(now()) @map("importe_le")
+  matiere   Matiere      @relation(fields: [matiereId], references: [id], onDelete: Restrict)
+  cours     Cours[]
   exercices Exercice[]
 
-  @@index([matiere])
+  @@map("document")
+}
+
+// Une notion / section d'un cours (ex. « Diode Zener »), pas le PDF entier :
+// une recherche renvoie ainsi un morceau précis et court.
+model Cours {
+  id         Int        @id @default(autoincrement())
+  titre      String
+  resume     String // 1-2 phrases, affichées par l'outil chercher_cours
+  contenu    String? // texte plus complet, utilisé pour la recherche
+  chapitre   String? // ex. "Chapitre 2 : les diodes et leurs applications"
+  ordre      Int        @default(0) // ordre de lecture dans le document
+  pageDebut  Int?       @map("page_debut") // pages du PDF source
+  pageFin    Int?       @map("page_fin")
+  matiereId  Int        @map("matiere_id")
+  documentId Int?       @map("document_id") // null = cours saisi à la main
+  matiere    Matiere    @relation(fields: [matiereId], references: [id], onDelete: Restrict)
+  document   Document?  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // Un cours = un chapitre : les exercices qui lui sont rattachés servent au dashboard de progression.
+  exercices  Exercice[]
+
+  @@index([matiereId, ordre])
+  @@index([documentId])
   @@map("cours")
 }
 
 model Exercice {
-  id      Int    @id @default(autoincrement())
-  matiere String
-  niveau  Int // 1 (facile) à 3 (difficile)
-  enonce  String
+  id         Int       @id @default(autoincrement())
+  // 1 (facile) à 3 (difficile) : vérifié aussi par une contrainte CHECK dans la migration.
+  niveau     Int
+  enonce     String
+  matiereId  Int       @map("matiere_id")
+  // Chapitre (cours) de l'exercice, facultatif : sert à proposer un exercice sur une difficulté précise
+  // et à regrouper la progression dans le dashboard. Cours supprimé -> coursId repasse à null.
+  coursId    Int?      @map("cours_id")
+  documentId Int?      @map("document_id")
+  page       Int? // page du PDF où se trouve l'énoncé (et souvent le schéma)
+  examenId   Int?      @map("examen_id")
+  matiere    Matiere   @relation(fields: [matiereId], references: [id], onDelete: Restrict)
+  cours      Cours?    @relation(fields: [coursId], references: [id], onDelete: SetNull)
+  document   Document? @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  // SetNull : supprimer un examen blanc ne doit PAS supprimer ses exercices (v1 : Cascade).
+  examen     Examen?   @relation(fields: [examenId], references: [id], onDelete: SetNull)
 
-  // Nouveaux champs pour la relation Examen
-  examenId  Int?    @map("examen_id")
-  examen    Examen? @relation(fields: [examenId], references: [id], onDelete: Cascade)
-  resultats Resultat[]
+  resultats  Resultat[]
 
-  // Chapitre (cours) auquel appartient l'exercice. Facultatif : sans chapitre, l'exercice est regroupé
-  // par matière dans le dashboard. Si le cours est supprimé, l'exercice reste (coursId repasse à null).
-  coursId   Int?    @map("cours_id")
-  cours     Cours?  @relation(fields: [coursId], references: [id], onDelete: SetNull)
-
-  @@index([matiere, niveau])
+  @@index([matiereId, niveau])
   @@index([coursId])
   @@map("exercice")
 }
 
+// Examen blanc : un ensemble d'exercices d'une matière.
 model Examen {
-  id          Int        @id @default(autoincrement())
-  titre       String
-  matiere     String
+  id         Int        @id @default(autoincrement())
+  titre      String
+  matiereId  Int        @map("matiere_id")
   // Date et heure de l'examen (sans fuseau, comme pour Rappel)
-  datePrevue  DateTime?  @map("date_prevue") @db.Timestamp(0)
-  creeLe      DateTime   @default(now()) @map("cree_le")
-  
-  exercices   Exercice[]
+  datePrevue DateTime?  @map("date_prevue") @db.Timestamp(0)
+  creeLe     DateTime   @default(now()) @map("cree_le")
+  matiere    Matiere    @relation(fields: [matiereId], references: [id], onDelete: Restrict)
+  exercices  Exercice[]
 
   @@map("examen")
 }
@@ -106,12 +167,13 @@ model Examen {
 model Difficulte {
   id         Int      @id @default(autoincrement())
   etudiantId Int      @map("etudiant_id")
-  matiere    String
+  matiereId  Int      @map("matiere_id")
   notion     String
   creeLe     DateTime @default(now()) @map("cree_le")
   etudiant   Etudiant @relation(fields: [etudiantId], references: [id], onDelete: Cascade)
+  matiere    Matiere  @relation(fields: [matiereId], references: [id], onDelete: Restrict)
 
-  @@unique([etudiantId, matiere, notion])
+  @@unique([etudiantId, matiereId, notion])
   @@map("difficulte")
 }
 

@@ -11,9 +11,15 @@ import { idParams } from "../lib/schemas.js";
 /** Lit en base ce qu'il faut et calcule la progression d'UN étudiant (jamais celle d'un autre). */
 export async function chargerTableau(openwebuiId: string): Promise<TableauEtudiant> {
   const etudiant = await trouverEtudiant(openwebuiId);
+  // Base v2 : la matière est une table. On ne lit que son nom, car calculerTableau() travaille sur du texte.
+  const nomMatiere = { matiere: { select: { nom: true } } } as const;
   const [cours, exercices, resultats] = await Promise.all([
-    prisma.cours.findMany({ select: { id: true, titre: true, matiere: true }, orderBy: { id: "asc" } }),
-    prisma.exercice.findMany({ select: { id: true, niveau: true, matiere: true, coursId: true } }),
+    prisma.cours
+      .findMany({ select: { id: true, titre: true, ...nomMatiere }, orderBy: [{ matiereId: "asc" }, { ordre: "asc" }, { id: "asc" }] })
+      .then((lignes) => lignes.map((c) => ({ ...c, matiere: c.matiere.nom }))),
+    prisma.exercice
+      .findMany({ select: { id: true, niveau: true, coursId: true, ...nomMatiere } })
+      .then((lignes) => lignes.map((e) => ({ ...e, matiere: e.matiere.nom }))),
     etudiant
       ? prisma.resultat.findMany({
           where: { etudiantId: etudiant.id },

@@ -72,11 +72,39 @@ Plus `GET /health` (sans jeton) et les 2 routes `/examens` (pas encore document�
 
 `npm test` · `npm run typecheck` · `npm run build` puis `npm start` · `npx prisma studio` (voir la base)
 
+## Base de données v2 : matières et documents (migration `20261124150000_matieres_documents`)
+
+Après avoir récupéré cette version (arrêter `npm run dev` avant, sinon Windows bloque Prisma) :
+
+```bash
+npx prisma migrate deploy   # applique la migration SANS perdre les données existantes
+npx prisma generate
+npm run db:seed             # importe l'électronique analogique (rejouable, pas de doublons)
+```
+
+Ce qui change :
+
+- **`matiere` est une table** (nom, clé sans accents, code ex. `ELO1`). Les autres tables pointent dessus.
+  « réseau », « Réseau » et « reseau » sont donc la même matière. Le JSON des routes ne change pas :
+  `matiere` reste un texte (le nom), le MCP n'a rien à modifier.
+- **`document`** : le PDF d'où vient le contenu. Les cours et exercices gardent la page source ;
+  les routes renvoient un champ `source` en plus (ex. `"Electronique 1 Cours v2.6.pdf, p. 38"`).
+- **`cours`** = une notion (pas un PDF entier), avec `contenu` (utilisé par la recherche), chapitre, pages.
+- **`exercice`** : relié à sa notion (`cours_id`) ; `niveau` vérifié (1 à 3) par une contrainte CHECK.
+- Supprimer un examen ne supprime plus ses exercices (`ON DELETE SET NULL`, avant : CASCADE).
+
+Données importées (`prisma/donnees/electronique-analogique.ts`) depuis le dossier `data/` du projet :
+cours théorique (35 notions, 36 exercices), exercices supplémentaires (5), laboratoires (10 fiches).
+Le PDF du cours est scanné : son contenu a été résumé à la main, diapositive par diapositive.
+Pour ajouter une matière : créer un fichier du même format et l'importer dans `prisma/seed.ts`.
+
 ## Décisions de prototype (à valider en équipe)
 
 - L'identifiant `{id}` est celui d'Open WebUI ; l'étudiant est créé à sa première écriture.
 - Les dates sont des heures « murales » sans fuseau (contrat du MCP) ; voir `src/lib/dates.ts`.
 - `GET /exercices` sans `niveau` : tri du plus facile au plus difficile (TODO : tenir compte des difficultés).
+  Conséquence : le MCP propose toujours le 1er exercice de la liste.
+- Une matière inconnue envoyée par `POST /difficultes` est créée automatiquement.
 - `url_ical` est stockée en clair (elle contient un jeton Moodle) : chiffrement à prévoir.
 
 ## Documentation Swagger

@@ -224,7 +224,7 @@ export const openapiDocument: OpenAPIV3.Document = {
         tags: ["Exercices"],
         summary: "Lister des exercices d'une matière",
         description:
-          "`matiere` est obligatoire (insensible à la casse). Sans `niveau`, tri du plus facile au plus difficile. " +
+          "`matiere` est obligatoire : nom (même partiel, sans tenir compte des accents ni de la casse) ou code (ex. ELO1). Sans `niveau`, tri du plus facile au plus difficile. " +
           "Maximum 20 résultats. La personnalisation selon les difficultés de l'étudiant n'est pas encore implémentée.",
         parameters: [
           {
@@ -688,7 +688,17 @@ export const openapiDocument: OpenAPIV3.Document = {
           id: { type: "integer", example: 3 },
           matiere: { type: "string", example: "réseau" },
           niveau: { type: "integer", minimum: 1, maximum: 3, example: 2 },
-          enonce: { type: "string", example: "Calcule le masque correspondant à /26 et le nombre d'hôtes utilisables." },
+          enonce: {
+            type: "string",
+            example:
+              "Calcule le masque correspondant à /26 et le nombre d'hôtes utilisables.",
+          },
+          source: {
+            type: "string",
+            nullable: true,
+            description: "PDF et page d'où vient l'énoncé (null si saisi à la main)",
+            example: "Electronique 1 Cours v2.6.pdf, p. 38",
+          },
         },
       },
 
@@ -749,7 +759,17 @@ export const openapiDocument: OpenAPIV3.Document = {
           id: { type: "integer", example: 1 },
           titre: { type: "string", example: "Le modèle OSI" },
           matiere: { type: "string", example: "réseau" },
-          resume: { type: "string", example: "Les 7 couches du modèle OSI et le rôle de chacune." },
+          resume: {
+            type: "string",
+            example: "Les 7 couches du modèle OSI et le rôle de chacune.",
+          },
+          chapitre: { type: "string", nullable: true, example: "Chapitre 2 : les diodes et leurs applications" },
+          source: {
+            type: "string",
+            nullable: true,
+            description: "PDF et pages d'où vient la notion (null si saisie à la main)",
+            example: "Electronique 1 Cours v2.6.pdf, p. 37-39",
+          },
         },
       },
     },

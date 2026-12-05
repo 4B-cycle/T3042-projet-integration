@@ -103,10 +103,10 @@ describe("routes de progression", () => {
     it("regroupe par matière, calcule le taux et trie par matière", async () => {
       prismaMock.etudiant.findUnique.mockResolvedValue(alice);
       prismaMock.resultat.findMany.mockResolvedValue([
-        { id: 1, reussi: true, creeLe: utcDate(2026, 11, 1, 10), exercice: { matiere: "réseau" } },
-        { id: 2, reussi: false, creeLe: utcDate(2026, 11, 2, 10), exercice: { matiere: "réseau" } },
-        { id: 3, reussi: true, creeLe: utcDate(2026, 11, 3, 10), exercice: { matiere: "base de données" } },
-        { id: 4, reussi: true, creeLe: utcDate(2026, 11, 4, 10), exercice: { matiere: "réseau" } },
+        { id: 1, reussi: true, creeLe: utcDate(2026, 11, 1, 10), exercice: { matiere: { nom: "réseau" } } },
+        { id: 2, reussi: false, creeLe: utcDate(2026, 11, 2, 10), exercice: { matiere: { nom: "réseau" } } },
+        { id: 3, reussi: true, creeLe: utcDate(2026, 11, 3, 10), exercice: { matiere: { nom: "base de données" } } },
+        { id: 4, reussi: true, creeLe: utcDate(2026, 11, 4, 10), exercice: { matiere: { nom: "réseau" } } },
       ]);
       const r = await app.inject({ method: "GET", url: "/etudiants/alice/progression", headers: AUTH });
       expect(r.statusCode).toBe(200);
@@ -126,7 +126,7 @@ describe("routes de progression", () => {
       expect(prismaMock.etudiant.findUnique).toHaveBeenCalledWith({ where: { openwebuiId: "alice" } });
       expect(prismaMock.resultat.findMany).toHaveBeenCalledWith({
         where: { etudiantId: 1 },
-        include: { exercice: { select: { matiere: true } } },
+        include: { exercice: { select: { matiere: { select: { nom: true } } } } },
         orderBy: { creeLe: "asc" },
       });
     });

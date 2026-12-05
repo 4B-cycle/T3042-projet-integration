@@ -7,13 +7,13 @@ import { AUTH, AUTH_SERVICE, SECRET_JWT, TOKEN_ETUDIANT, authEtudiant, creerApp,
 vi.mock("../src/db.js", async () => ({ prisma: (await import("./mocks/db.js")).prismaMock }));
 
 const COURS = [
-  { id: 1, titre: "Le modèle OSI", matiere: "réseau" },
-  { id: 2, titre: "Adressage IPv4", matiere: "réseau" },
+  { id: 1, titre: "Le modèle OSI", matiere: { nom: "réseau" } },
+  { id: 2, titre: "Adressage IPv4", matiere: { nom: "réseau" } },
 ];
 const EXERCICES = [
-  { id: 10, niveau: 1, matiere: "réseau", coursId: 1 },
-  { id: 11, niveau: 1, matiere: "réseau", coursId: 1 },
-  { id: 20, niveau: 2, matiere: "réseau", coursId: 2 },
+  { id: 10, niveau: 1, matiere: { nom: "réseau" }, coursId: 1 },
+  { id: 11, niveau: 1, matiere: { nom: "réseau" }, coursId: 1 },
+  { id: 20, niveau: 2, matiere: { nom: "réseau" }, coursId: 2 },
 ];
 
 function preparerBase() {
@@ -128,7 +128,7 @@ describe("dashboard de progression", () => {
     });
 
     it("échappe les textes venant de la base (pas d'injection HTML)", async () => {
-      prismaMock.cours.findMany.mockResolvedValue([{ id: 1, titre: "<script>alert(1)</script> & \"co\"", matiere: "<b>réseau</b>" }]);
+      prismaMock.cours.findMany.mockResolvedValue([{ id: 1, titre: "<script>alert(1)</script> & \"co\"", matiere: { nom: "<b>réseau</b>" } }]);
       const r = await app.inject({ method: "GET", url: lien("alice") });
       expect(r.body).not.toContain("<script");
       expect(r.body).not.toContain("<b>réseau</b>");

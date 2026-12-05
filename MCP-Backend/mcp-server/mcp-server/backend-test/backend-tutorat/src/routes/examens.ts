@@ -6,13 +6,14 @@ export async function examensRoutes(app: FastifyInstance) {
   // Route 1 : GET /examens (Liste tous les examens)
   app.get("/examens", async () => {
     const examens = await prisma.examen.findMany({
+      include: { matiere: true }, // "matiere" est une table depuis la v2 : on renvoie son nom
       orderBy: { datePrevue: "asc" },
     });
 
     return examens.map((e) => ({
       id: e.id,
       titre: e.titre,
-      matiere: e.matiere,
+      matiere: e.matiere.nom,
       date_prevue: e.datePrevue,
     }));
   });
@@ -23,7 +24,7 @@ export async function examensRoutes(app: FastifyInstance) {
 
     const examen = await prisma.examen.findUnique({
       where: { id: idExamen },
-      include: { exercices: true }, // Prisma fait la jointure automatiquement
+      include: { matiere: true, exercices: true }, // Prisma fait la jointure automatiquement
     });
 
     if (!examen) return reply.code(404).send({ error: "Examen introuvable" });
@@ -31,7 +32,7 @@ export async function examensRoutes(app: FastifyInstance) {
     return {
       id: examen.id,
       titre: examen.titre,
-      matiere: examen.matiere,
+      matiere: examen.matiere.nom,
       date_prevue: examen.datePrevue,
       exercices: examen.exercices.map((ex) => ({
         id: ex.id,

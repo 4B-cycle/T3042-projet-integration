@@ -147,6 +147,14 @@ AGENDA_HOTE_AUTORISE = "moodle.ephec.be"
 # Heure donnée aux événements « toute la journée » (ils n'ont pas d'heure).
 HEURE_JOURNEE_ENTIERE = 8
 
+# Copie des événements Moodle dans le calendrier d'Open WebUI (voir copier_moodle_dans_calendrier).
+# Adresse d'Open WebUI VUE DEPUIS CE SERVEUR (ici : même PC, port publié par Docker).
+OPENWEBUI_URL = os.getenv("OPENWEBUI_URL", "http://localhost:3000").rstrip("/")
+# Calendrier dédié créé chez l'étudiant : on n'écrit JAMAIS dans ses autres calendriers.
+CALENDRIER_MOODLE_NOM = "Moodle EPHEC"
+CALENDRIER_MOODLE_COULEUR = "#f98012"  # orange Moodle
+DUREE_EVENEMENT_MINUTES = 30  # une échéance Moodle n'a pas de durée : on affiche un petit bloc
+
 # --- Fonctions utilitaires (ce ne sont PAS des outils : pas de @mcp.tool) -----
 
 
@@ -440,6 +448,116 @@ async def synchroniser_agenda(etudiant_id: str, url_ical: str, identite: Identit
     return bilan
 
 
+def jeton_session_openwebui(ctx: Context) -> str | None:
+    """Jeton de session de l'étudiant, envoyé par Open WebUI dans l'en-tête Authorization.
+
+    Il n'arrive que si la connexion MCP est réglée sur « session » dans Open WebUI.
+    C'est un SECRET (il donne accès au compte de l'étudiant) : il sert uniquement à écrire
+    dans SON calendrier, le temps de la requête. On ne le stocke pas et on ne le journalise jamais.
+    """
+    requete_http = ctx.request_context.request
+    if requete_http is None:
+        return None
+    entete = requete_http.headers.get("authorization", "")
+    if not entete.lower().startswith("bearer "):
+        return None
+    return entete[7:].strip() or None
+
+
+def en_nanosecondes(date_heure: str) -> int:
+    """'2026-12-13 12:00' (heure locale, sans fuseau) -> nanosecondes depuis 1970 en UTC (format Open WebUI)."""
+    moment = datetime.fromisoformat(str(date_heure)).astimezone()  # astimezone() = fuseau de ce PC (Bruxelles)
+    return int(moment.timestamp()) * 1_000_000_000
+
+
+async def copier_moodle_dans_calendrier(identite: Identite, jeton_session: str | None) -> str:
+    """Recopie les événements Moodle de l'étudiant dans son calendrier Open WebUI « Moodle EPHEC ».
+
+    Source : les rappels Moodle déjà synchronisés dans le backend (pas besoin de retélécharger Moodle).
+    Chaque événement garde l'identifiant Moodle dans meta.moodle_uid : on ajoute ce qui manque,
+    on met à jour ce qui a changé, on retire ce qui a disparu de Moodle (seulement dans le futur).
+    Renvoie un petit bilan, ou un message d'erreur (str) sans planter.
+    """
+    if not jeton_session:
+        return "Calendrier Open WebUI non mis à jour : Open WebUI n'a pas transmis la session (connexion MCP à régler sur « session »)."
+
+    rappels = await appeler_backend("GET", f"/etudiants/{identite.id}/rappels", identite=identite)
+    if isinstance(rappels, str):
+        return f"Calendrier Open WebUI non mis à jour : {rappels}"
+    voulus = {r["uid_externe"]: r for r in rappels if r.get("uid_externe")}
+
+    api = f"{OPENWEBUI_URL}/api/v1/calendars"
+    try:
+        async with httpx.AsyncClient(timeout=15.0, headers={"Authorization": f"Bearer {jeton_session}"}) as client:
+            # 1. Trouver (ou créer) le calendrier dédié de l'étudiant.
+            reponse = await client.get(f"{api}/")
+            reponse.raise_for_status()
+            calendrier = next(
+                (c for c in reponse.json() if c.get("name") == CALENDRIER_MOODLE_NOM and not c.get("is_system")), None
+            )
+            if calendrier is None:
+                reponse = await client.post(f"{api}/create", json={
+                    "name": CALENDRIER_MOODLE_NOM, "color": CALENDRIER_MOODLE_COULEUR, "meta": {"source": "moodle"},
+                })
+                reponse.raise_for_status()
+                calendrier = reponse.json()
+
+            # 2. Les événements déjà copiés (large fenêtre : 1 an en arrière, 2 ans en avant).
+            maintenant = datetime.now()
+            reponse = await client.get(f"{api}/events", params={
+                "start": (maintenant - timedelta(days=365)).isoformat(timespec="seconds"),
+                "end": (maintenant + timedelta(days=730)).isoformat(timespec="seconds"),
+                "calendar_ids": calendrier["id"],
+            })
+            reponse.raise_for_status()
+            existants = {
+                (e.get("meta") or {}).get("moodle_uid"): e
+                for e in reponse.json()
+                if e.get("calendar_id") == calendrier["id"] and (e.get("meta") or {}).get("moodle_uid")
+            }
+
+            # 3. Ajouter / mettre à jour / retirer.
+            ajoutes = modifies = retires = 0
+            duree = DUREE_EVENEMENT_MINUTES * 60 * 1_000_000_000
+            for uid, rappel in voulus.items():
+                debut = en_nanosecondes(rappel["date_heure"])
+                evenement = existants.pop(uid, None)
+                if evenement is None:
+                    reponse = await client.post(f"{api}/events/create", json={
+                        "calendar_id": calendrier["id"], "title": rappel["titre"],
+                        "description": "Échéance importée de Moodle", "start_at": debut, "end_at": debut + duree,
+                        "meta": {"moodle_uid": uid, "alert_minutes": 0},
+                    })
+                    reponse.raise_for_status()
+                    ajoutes += 1
+                elif (evenement.get("title"), evenement.get("start_at")) != (rappel["titre"], debut):
+                    reponse = await client.post(f"{api}/events/{evenement['id']}/update", json={
+                        "title": rappel["titre"], "start_at": debut, "end_at": debut + duree,
+                    })
+                    reponse.raise_for_status()
+                    modifies += 1
+            fin_passe = int(maintenant.timestamp()) * 1_000_000_000
+            for evenement in existants.values():  # n'existe plus dans Moodle
+                if evenement.get("start_at", 0) > fin_passe:  # on garde l'historique passé
+                    reponse = await client.delete(f"{api}/events/{evenement['id']}/delete")
+                    reponse.raise_for_status()
+                    retires += 1
+    except httpx.HTTPStatusError as erreur:
+        logger.warning("Calendrier Open WebUI : HTTP %s sur %s", erreur.response.status_code, erreur.request.url.path)
+        return f"Calendrier Open WebUI non mis à jour (Open WebUI a répondu HTTP {erreur.response.status_code})."
+    except httpx.RequestError as erreur:
+        logger.warning("Calendrier Open WebUI injoignable (%s)", type(erreur).__name__)
+        return "Calendrier Open WebUI non mis à jour : Open WebUI est injoignable depuis le serveur MCP."
+    except (ValueError, KeyError, TypeError) as erreur:
+        logger.warning("Calendrier Open WebUI : réponse inattendue (%s)", type(erreur).__name__)
+        return "Calendrier Open WebUI non mis à jour : réponse inattendue d'Open WebUI."
+
+    return (
+        f"Calendrier Open WebUI « {CALENDRIER_MOODLE_NOM} » : {ajoutes} ajouté(s), "
+        f"{modifies} modifié(s), {retires} retiré(s)."
+    )
+
+
 async def envoyer_notification(sujet_ntfy: str, titre: str, message: str) -> bool:
     """Envoie un message sur le téléphone de l'étudiant via ntfy.
 
@@ -535,7 +653,8 @@ mcp = MCPServer(
         "ne demande pas à l'étudiant de configurer Open WebUI. Si l'URL est tronquée ou absente, "
         "demande uniquement l'URL complète. N'affiche jamais le paramètre authtoken dans ta réponse. "
         "Si l'étudiant demande de resynchroniser un calendrier déjà connecté, appelle "
-        "synchroniser_agenda_maintenant. Pour les autres demandes, utilise les outils de rappels, "
+        "synchroniser_agenda_maintenant. Pour voir l'agenda, les événements, les échéances ou les rappels "
+        "(Moodle compris), appelle lister_rappels. Pour les autres demandes, utilise les outils de rappels, "
         "exercices, résultats, progression, difficultés et cours selon leur description. "
         "Les dates s'écrivent au format AAAA-MM-JJ HH:MM."
     ),
@@ -583,13 +702,24 @@ async def creer_rappel(titre: str, date_heure: str, ctx: Context) -> str:
 
 @mcp.tool()
 async def lister_rappels(ctx: Context) -> str:
-    """Liste les rappels de l'étudiant, du plus proche au plus lointain."""
+    """Liste l'agenda de l'étudiant : ses rappels ET les événements de son calendrier Moodle
+    (devoirs, TP à rendre, échéances, examens), du plus proche au plus lointain.
+
+    À utiliser dès que l'étudiant demande son agenda, ses événements, ses échéances, ses deadlines,
+    ce qu'il a à rendre ou ses rappels, Moodle compris : les événements Moodle sont importés
+    automatiquement ici et marqués « (Moodle) ».
+    """
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
     rappels = await appeler_backend("GET", f"/etudiants/{identite.id}/rappels", identite=identite)  # GET = lire
     if isinstance(rappels, str):  # erreur
         return rappels
+    # Au passage, on tient à jour le calendrier Open WebUI « Moodle EPHEC » (s'il y a des événements Moodle).
+    if any(r.get("uid_externe") for r in rappels):
+        bilan_calendrier = await copier_moodle_dans_calendrier(identite, jeton_session_openwebui(ctx))
+        if bilan_calendrier.startswith("Calendrier Open WebUI non"):
+            logger.warning(bilan_calendrier)  # on n'encombre pas la réponse : la liste reste l'essentiel
     if not rappels:  # liste vide
         return "Aucun rappel enregistré."
     rappels.sort(key=lambda r: r["date_heure"])  # format AAAA-MM-JJ : l'ordre alphabétique = l'ordre chronologique
@@ -675,8 +805,9 @@ async def connecter_moodle(url_ical: str, ctx: Context) -> str:
             f"L'URL Moodle a été enregistrée, mais la première synchronisation a échoué : {bilan} "
             "Vérifie l'URL iCal et réessaie avec synchroniser_agenda_maintenant."
         )
+    bilan_calendrier = await copier_moodle_dans_calendrier(identite, jeton_session_openwebui(ctx))
     return (
-        f"Agenda connecté. {bilan}\n"
+        f"Agenda connecté. {bilan}\n{bilan_calendrier}\n"
         f"Pour recevoir les rappels sur ton téléphone : installe l'application « ntfy » "
         f"et abonne-toi au sujet « {sujet_ntfy} » (garde-le secret). "
         f"Tu seras prévenu(e) {', '.join(f'{h} h' for h in RAPPEL_PALIERS_HEURES)} avant chaque échéance."
@@ -686,14 +817,17 @@ async def connecter_moodle(url_ical: str, ctx: Context) -> str:
 @mcp.tool()
 async def synchroniser_agenda_maintenant(ctx: Context) -> str:
     """Relit tout de suite le calendrier Moodle de l'étudiant (sinon c'est fait
-    automatiquement toutes les quelques minutes). À utiliser s'il vient d'ajouter un événement."""
+    automatiquement toutes les quelques minutes) et le recopie dans son calendrier Open WebUI
+    « Moodle EPHEC ». À utiliser s'il vient d'ajouter un événement."""
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
     agenda = await appeler_backend("GET", f"/etudiants/{identite.id}/agenda", identite=identite)
     if not isinstance(agenda, dict) or not agenda.get("url_ical"):  # 404 ou erreur
         return "Aucun calendrier Moodle connecté. Utilise d'abord connecter_moodle."
-    return await synchroniser_agenda(identite.id, agenda["url_ical"], identite)
+    bilan = await synchroniser_agenda(identite.id, agenda["url_ical"], identite)
+    bilan_calendrier = await copier_moodle_dans_calendrier(identite, jeton_session_openwebui(ctx))
+    return f"{bilan}\n{bilan_calendrier}"
 
 
 # --- Outils : tutorat --------------------------------------------------------
@@ -809,74 +943,26 @@ async def voir_progression(ctx: Context) -> str:
     return f"{bilan['total_tentatives']} tentative(s) au total.\n" + "\n".join(lignes)
 
 
-LIBELLES_STATUT = {
-    "acquis": "acquis",
-    "en_progres": "en progrès",
-    "a_travailler": "à travailler",
-    "pas_commence": "pas commencé",
-    "sans_exercice": "pas encore d'exercice",
-}
-
-
-def barre_progression(pourcent: int, largeur: int = 10) -> str:
-    """Petite barre de texte, ex. 60 % -> ▰▰▰▰▰▰▱▱▱▱ (s'affiche dans le chat sans aucune image)."""
-    rempli = max(0, min(largeur, round(pourcent * largeur / 100)))
-    return "▰" * rempli + "▱" * (largeur - rempli)
-
-
 @mcp.tool()
 async def voir_dashboard(ctx: Context) -> str:
-    """Montre à l'étudiant son dashboard : où il en est dans chaque chapitre du cours, en pourcentage.
+    """Donne le lien vers la page du dashboard de progression de l'étudiant (chapitre par chapitre, en %).
 
-    À utiliser quand l'étudiant demande son dashboard, où il en est, sa progression par chapitre
+    À utiliser quand l'étudiant demande son dashboard, où il en est, sa progression
     ou ce qu'il doit réviser en priorité.
 
-    IMPORTANT : recopie dans ta réponse le résumé ET le lien du dashboard visuel, tels quels
-    (le lien est valable 15 minutes ; s'il a expiré, rappelle cet outil pour en obtenir un nouveau).
+    IMPORTANT : réponds UNIQUEMENT avec le lien renvoyé, tel quel. N'ajoute PAS de résumé ni de
+    commentaire sur la progression : tout est affiché sur la page. Le lien est valable 15 minutes ;
+    s'il a expiré, rappelle cet outil pour en obtenir un nouveau.
     """
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
-    tableau = await appeler_backend("GET", f"/etudiants/{identite.id}/chapitres", identite=identite)
-    if isinstance(tableau, str):  # erreur : on la transmet telle quelle
-        return tableau
-    if not tableau["matieres"]:
-        return "Aucun cours ni exercice n'est encore enregistré : il n'y a pas encore de dashboard à afficher."
-
-    lignes = []
-    if tableau["maitrise_globale"] is not None:
-        lignes.append(
-            f"**Maîtrise globale : {tableau['maitrise_globale']} %** "
-            f"({tableau['chapitres_acquis']} chapitre(s) acquis sur {tableau['chapitres_total']}, "
-            f"{tableau['exercices_reussis']} exercice(s) réussi(s) sur {tableau['exercices_total']})"
-        )
-    a_reviser = None  # le chapitre le moins maîtrisé parmi ceux qui ne sont pas encore acquis
-    for matiere in tableau["matieres"]:
-        lignes.append("")
-        nom_matiere = matiere["matiere"]
-        lignes.append(f"**{nom_matiere[:1].upper() + nom_matiere[1:]}**")
-        for chapitre in matiere["chapitres"]:
-            if chapitre["maitrise"] is None:
-                lignes.append(f"- {chapitre['titre']} : {LIBELLES_STATUT['sans_exercice']}")
-                continue
-            lignes.append(
-                f"- {chapitre['titre']} : {barre_progression(chapitre['maitrise'])} {chapitre['maitrise']} % "
-                f"({LIBELLES_STATUT[chapitre['statut']]}, {chapitre['exercices_reussis']}/{chapitre['exercices_total']} réussi(s))"
-            )
-            if chapitre["statut"] != "acquis" and (a_reviser is None or chapitre["maitrise"] < a_reviser["maitrise"]):
-                a_reviser = chapitre
-    if a_reviser is not None:
-        lignes.append("")
-        lignes.append(f"À réviser en priorité : **{a_reviser['titre']}** ({a_reviser['maitrise']} %).")
-
+    # Seulement le lien : la progression détaillée est affichée sur la page du dashboard.
     lien = await appeler_backend("POST", f"/etudiants/{identite.id}/dashboard/lien", identite=identite)
-    lignes.append("")
-    if isinstance(lien, str):  # le résumé reste utile même si le lien n'a pas pu être créé
-        lignes.append(f"Le dashboard visuel n'est pas disponible pour le moment : {lien}")
-    else:
-        minutes = lien["valable_secondes"] // 60
-        lignes.append(f"[Ouvrir mon dashboard visuel]({lien['url']}) (lien valable {minutes} minutes)")
-    return "\n".join(lignes)
+    if isinstance(lien, str):  # erreur : on la transmet telle quelle
+        return f"Le dashboard n'est pas disponible pour le moment : {lien}"
+    minutes = lien["valable_secondes"] // 60
+    return f"[Ouvrir mon dashboard de progression]({lien['url']}) (lien valable {minutes} minutes)"
 
 
 # --- Outils : cours ----------------------------------------------------------

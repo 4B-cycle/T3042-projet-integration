@@ -49,17 +49,18 @@ export async function resultatsRoutes(app: FastifyInstance) {
 
     const resultats = await prisma.resultat.findMany({
       where: { etudiantId: etudiant.id },
-      include: { exercice: { select: { matiere: true } } },
+      // v2 : la matière est une table, on ne récupère que son nom.
+      include: { exercice: { select: { matiere: { select: { nom: true } } } } },
       orderBy: { creeLe: "asc" },
     });
 
     const parMatiere = new Map<string, { tentatives: number; reussies: number; derniere: Date }>();
     for (const r of resultats) {
-      const ligne = parMatiere.get(r.exercice.matiere) ?? { tentatives: 0, reussies: 0, derniere: r.creeLe };
+      const ligne = parMatiere.get(r.exercice.matiere.nom) ?? { tentatives: 0, reussies: 0, derniere: r.creeLe };
       ligne.tentatives += 1;
       if (r.reussi) ligne.reussies += 1;
       ligne.derniere = r.creeLe; // trié par date croissante : la dernière lue est la plus récente
-      parMatiere.set(r.exercice.matiere, ligne);
+      parMatiere.set(r.exercice.matiere.nom, ligne);
     }
 
     return {
