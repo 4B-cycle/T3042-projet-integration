@@ -58,7 +58,7 @@ GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29  (buzzer PASSIF)
 GPIO_BLANCHE = 25         # broche 22  (LED blanche : le flash)
-GPIO_REPETER = 26         # broche 37  (module tactile TTP223)
+GPIO_REPETER = 26         # broche 37  (bouton poussoir RÉPÉTER)
 GPIO_SUIVANT = 6          # broche 31
 GPIO_PRECEDENT = 13       # broche 33
 
@@ -89,8 +89,8 @@ bouton_parler = Button(GPIO_PARLER, bounce_time=0.05)
 bouton_marche = Button(GPIO_MARCHE, bounce_time=0.05)
 bouton_suivant = Button(GPIO_SUIVANT, bounce_time=0.05)
 bouton_precedent = Button(GPIO_PRECEDENT, bounce_time=0.05)
-# le module tactile envoie 1 quand on le touche : pas de résistance de tirage, actif à l'état haut
-bouton_repeter = Button(GPIO_REPETER, pull_up=None, active_state=True, bounce_time=0.05)
+# bouton poussoir, branché comme les autres : une patte au GPIO 26, l'autre au GND
+bouton_repeter = Button(GPIO_REPETER, bounce_time=0.05)
 
 # Les boutons déposent juste un « message » dans une file ; la boucle principale agit.
 evenements = queue.Queue()
