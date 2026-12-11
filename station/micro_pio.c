@@ -98,15 +98,24 @@ int main(int argc, char **argv) {
     uint32_t octets = 0, total = 0, maxi = secondes > 0 ? (uint32_t)(secondes * FREQ) : 0;
     int jeter = 4;                                           /* le micro démarre : on jette ~130 ms */
     int32_t pic = 0;
+    long nb_gauche = 0, nb_droite = 0;
 
     while (!stop) {
         if (pio_sm_xfer_data(pio, sm, PIO_DIR_FROM_SM, sizeof mots, mots)) {
             fprintf(stderr, "[micro_pio] erreur de lecture PIO\n"); break;
         }
         if (jeter > 0) { jeter--; continue; }
+        /* le micro parle à GAUCHE si L/R est au GND, à DROITE si L/R est au 3,3 V (ou mal branché) :
+           on garde le canal qui a le plus d'énergie dans ce bloc (l'autre reste à 0) */
+        int64_t e0 = 0, e1 = 0;
         for (int i = 0; i < MOTS / 2; i++) {
-            int32_t g = (int32_t)mots[2 * i];                /* canal gauche (L/R au GND) */
-            int32_t v = g >> 16;
+            e0 += llabs((int64_t)((int32_t)mots[2 * i] >> 16));
+            e1 += llabs((int64_t)((int32_t)mots[2 * i + 1] >> 16));
+        }
+        int canal = e1 > e0 ? 1 : 0;
+        if (canal) nb_droite++; else nb_gauche++;
+        for (int i = 0; i < MOTS / 2; i++) {
+            int32_t v = (int32_t)mots[2 * i + canal] >> 16;
             ech[i] = (int16_t)v;
             if (abs(v) > pic) pic = abs(v);
         }
@@ -119,7 +128,9 @@ int main(int argc, char **argv) {
     pio_sm_set_enabled(pio, sm, false);
     ecrire_entete(f, octets);
     fclose(f);
-    fprintf(stderr, "[micro_pio] %.1f s enregistrées, niveau max %.1f %%\n",
-            (double)total / FREQ, 100.0 * pic / 32767);
+    fprintf(stderr, "[micro_pio] %.1f s enregistrées, niveau max %.1f %% (canal gauche %ld blocs, droit %ld)\n",
+            (double)total / FREQ, 100.0 * pic / 32767, nb_gauche, nb_droite);
+    if (pic == 0)
+        fprintf(stderr, "[micro_pio] RIEN sur les 2 canaux : le micro n'envoie rien (fil SD, VDD, GND, SCK, WS ?)\n");
     return 0;
 }
