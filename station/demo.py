@@ -2,7 +2,7 @@
 Démo de la station : 2 boutons, LED RGB, écran LCD 20x4, micro, enceinte Bluetooth.
 
   Bouton MARCHE (GPIO 27) : allume / éteint la station
-  Bouton PARLER (GPIO 16) : 1er appui = le micro écoute, 2e appui = on envoie la question
+  Bouton PARLER (GPIO 10) : 1er appui = le micro écoute, 2e appui = on envoie la question
 
   Couleurs de la LED :
     ROUGE            = station éteinte (on ne peut rien faire)
@@ -27,7 +27,7 @@ from micro import ouvrir_micro, fermer_micro, amplifier
 from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation
 
 # --- Réglages -----------------------------------------------------------------
-GPIO_PARLER = 16          # broche physique 36  (GPIO 17 / broche 11 HS)
+GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29

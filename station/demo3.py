@@ -18,7 +18,7 @@ Le principe : chaque information passe par au moins DEUX sens (la vue, l'ouïe, 
 
 Boutons :
   MARCHE    (GPIO 27) : allume / éteint la station
-  PARLER    (GPIO 16) : 1er appui = le micro écoute, 2e appui = on envoie la question
+  PARLER    (GPIO 10) : 1er appui = le micro écoute, 2e appui = on envoie la question
   SUIVANT   (GPIO 6)  : page suivante de la réponse
   PRECEDENT (GPIO 13) : page précédente
   REPETER   (GPIO 26, module tactile) : relit la dernière réponse
@@ -47,7 +47,7 @@ from micro import ouvrir_micro, fermer_micro, amplifier
 from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation
 
 # --- Réglages -----------------------------------------------------------------
-GPIO_PARLER = 16          # broche physique 36  (GPIO 17 / broche 11 HS)
+GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29  (buzzer PASSIF)

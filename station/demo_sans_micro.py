@@ -5,7 +5,7 @@ Même démo que demo.py, mais la question n'est pas dite au micro : elle est tir
 dans le fichier questions.json, puis envoyée en TEXTE au tuteur.
 
   Bouton MARCHE (GPIO 27) : allume / éteint la station
-  Bouton PARLER (GPIO 16) : 1er appui = « le micro écoute » (simulé)
+  Bouton PARLER (GPIO 10) : 1er appui = « le micro écoute » (simulé)
                             2e appui = une question est tirée au hasard et envoyée au tuteur
 
   Couleurs de la LED :
@@ -32,7 +32,7 @@ from haut_parleur import parler
 from tuteur import talk_to_tuteur, nouvelle_conversation
 
 # --- Réglages -----------------------------------------------------------------
-GPIO_PARLER = 16          # broche physique 36  (GPIO 17 / broche 11 HS)
+GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29
