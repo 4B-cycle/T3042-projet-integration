@@ -9,7 +9,7 @@ Branchement de CHAQUE bouton (bouton poussoir) :
 
   Bouton      GPIO   broche physique
   MARCHE      27     13
-  PARLER      17     11
+  PARLER      16     36   (GPIO 17 / broche 11 HS)
   SUIVANT      6     31
   PRECEDENT   13     33
   REPETER     26     37
@@ -24,7 +24,7 @@ from gpiozero import Button
 
 BOUTONS = {            # nom : GPIO   (comme dans demo2.py)
     "MARCHE": 27,
-    "PARLER": 17,
+    "PARLER": 16,          # avant 17 : HS
     "SUIVANT": 6,
     "PRECEDENT": 13,
     "REPETER": 26,
