@@ -45,18 +45,30 @@ except OSError:
     print("  -> tape  i2cdetect -y 1  : tu dois voir 48 (et 27 pour l'écran)")
     raise SystemExit
 
+erreurs = 0
+dernier_potar = None
 mini = {"potar": 9, "ldr": 9}
 maxi = {"potar": 0, "ldr": 0}
 try:
     while True:
-        p = ads_lire(bus, CANAL_POTAR)
-        l = ads_lire(bus, CANAL_LDR)
+        try:
+            p = ads_lire(bus, CANAL_POTAR)
+            l = ads_lire(bus, CANAL_LDR)
+        except OSError:
+            # Errno 121 : l'ADS1115 ne répond plus un instant (contact I2C ou alimentation qui chute)
+            erreurs += 1
+            print(f"\n!! Erreur I2C n°{erreurs} (dernier potar lu : {dernier_potar} V)")
+            time.sleep(0.3)
+            continue
+        dernier_potar = round(p, 2)
         mini["potar"], maxi["potar"] = min(mini["potar"], p), max(maxi["potar"], p)
         mini["ldr"], maxi["ldr"] = min(mini["ldr"], l), max(maxi["ldr"], l)
         print(f"POTAR A0 = {p:4.2f} V |{barre(p):<15}|    LDR A1 = {l:4.2f} V |{barre(l):<15}|", end="\r")
         time.sleep(0.2)
 except KeyboardInterrupt:
     print("\n\nBilan :")
+    print(f"  Erreurs I2C : {erreurs}" + ("  -> si elles arrivent quand le potar est en bout de course,"
+          " il court-circuite le 3,3 V (voir le PDF)" if erreurs else ""))
     for nom, entree in (("potar", "A0"), ("ldr", "A1")):
         ecart = maxi[nom] - mini[nom]
         if ecart > 0.5:
