@@ -6,3 +6,6 @@ node_modules/
 dist/
 build/
 /src/generated/
+
+# programme compilé sur le Pi
+station/micro_pio

@@ -7,7 +7,7 @@ Le principe : chaque information passe par au moins DEUX sens (la vue, l'ouïe, 
   - la LED a une couleur ET un rythme     -> pour les personnes daltoniennes
   - un flash blanc remplace le bip        -> pour les personnes sourdes
   - tout ce qui est dit est écrit, page par page, et c'est l'utilisateur qui tourne les pages
-  - bouton tactile REPETER : relit la dernière réponse
+  - bouton REPETER : relit la dernière réponse
   - potentiomètre : le volume du haut-parleur (on règle au toucher, sans écran)
   - LDR : les LED s'adaptent à la lumière de la pièce
 
@@ -16,7 +16,7 @@ Boutons :
   PARLER    (GPIO 10) : 1er appui = le micro écoute, 2e appui = on envoie la question
   SUIVANT   (GPIO 6)  : page suivante de la réponse
   PRECEDENT (GPIO 13) : page précédente
-  REPETER   (GPIO 26, module tactile) : relit la dernière réponse
+  REPETER   (GPIO 26)  : relit la dernière réponse
 
 LED RGB :
   VERT fixe            = prête
@@ -176,10 +176,12 @@ def lire_capteurs():
     # potentiomètre : le volume, par pas de 5 %
     volume = VOLUME_MIN + potar * (VOLUME_MAX - VOLUME_MIN)
     volume = int(round(volume / 5) * 5)
-    if volume != etat["volume"]:
+    # on ne change que si le potar a vraiment bougé (>= 10 %) : évite le « 55 % / 60 % » qui saute tout seul
+    if etat["volume"] is None or abs(volume - etat["volume"]) >= 10:
         premiere_fois = etat["volume"] is None
         etat["volume"] = volume
-        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"])
+        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"],
+                       stderr=subprocess.DEVNULL)   # cache les avertissements RTKit (sans gravité)
         journal.etape("Volume : " + str(volume) + " %", journal.CYAN)
         if etat["accueil"]:
             lcd.ecrire("Volume : " + str(volume) + " %", 2)
@@ -443,7 +445,7 @@ def vider_evenements():
 def main():
     journal.titre("STATION TUTEUR ACCESSIBLE - " + NOM_AGENT)
     # régler le volume du haut-parleur (la sortie par défaut de PipeWire)
-    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME])
+    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME], stderr=subprocess.DEVNULL)
     lcd.initialiser()
     ads_demarrer()
     lire_capteurs()

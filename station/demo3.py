@@ -187,10 +187,12 @@ def lire_capteurs():
     # potentiomètre : le volume, par pas de 5 %
     volume = VOLUME_MIN + potar * (VOLUME_MAX - VOLUME_MIN)
     volume = int(round(volume / 5) * 5)
-    if volume != etat["volume"]:
+    # on ne change que si le potar a vraiment bougé (>= 10 %) : évite le « 55 % / 60 % » qui saute tout seul
+    if etat["volume"] is None or abs(volume - etat["volume"]) >= 10:
         premiere_fois = etat["volume"] is None
         etat["volume"] = volume
-        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"])
+        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"],
+                       stderr=subprocess.DEVNULL)   # cache les avertissements RTKit (sans gravité)
         journal.etape("Volume : " + str(volume) + " %", journal.CYAN)
         if etat["accueil"]:
             lcd.ecrire("Volume : " + str(volume) + " %", 2)
@@ -466,7 +468,7 @@ def vider_evenements():
 def main():
     journal.titre("STATION TUTEUR ACCESSIBLE + PIR - " + NOM_AGENT)
     # régler le volume du haut-parleur (la sortie par défaut de PipeWire)
-    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME])
+    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME], stderr=subprocess.DEVNULL)
     lcd.initialiser()
     ads_demarrer()
     lire_capteurs()
