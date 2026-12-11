@@ -170,9 +170,12 @@ def lire_capteurs():
         return
     # LDR : plus il y a de lumière, plus la tension monte -> LED plus fortes
     nouvelle = round(0.25 + 0.75 * lumiere, 1)
-    if nouvelle != etat["lumiere"]:
+    # on ne change que si la lumière a vraiment changé (>= 0,2) : évite que ça clignote tout seul
+    if etat["lumiere"] is None or abs(nouvelle - etat["lumiere"]) >= 0.2:
         etat["lumiere"] = nouvelle
         appliquer_led()
+        journal.etape("Lumière de la pièce : " + str(int(lumiere * 100)) + " % -> LED à "
+                      + str(int(nouvelle * 100)) + " %", journal.CYAN)
     # potentiomètre : le volume, par pas de 5 %
     volume = VOLUME_MIN + potar * (VOLUME_MAX - VOLUME_MIN)
     volume = int(round(volume / 5) * 5)
