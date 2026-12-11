@@ -15,8 +15,8 @@ import time
 import smbus
 
 ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
-CANAL_POTAR = 0        # A0
-CANAL_LDR = 1          # A1
+CANAL_POTAR = 1           # potentiomètre sur A1 (branché ainsi dans la boîte)
+CANAL_LDR = 0             # LDR sur A0 (branchée ainsi dans la boîte)
 
 
 def ads_lire(bus, canal):
@@ -87,13 +87,13 @@ try:
         dernier_potar = round(p, 2)
         mini["potar"], maxi["potar"] = min(mini["potar"], p), max(maxi["potar"], p)
         mini["ldr"], maxi["ldr"] = min(mini["ldr"], l), max(maxi["ldr"], l)
-        print(f"POTAR A0 = {p:4.2f} V |{barre(p):<15}|    LDR A1 = {l:4.2f} V |{barre(l):<15}|", end="\r")
+        print(f"POTAR A1 = {p:4.2f} V |{barre(p):<15}|    LDR A0 = {l:4.2f} V |{barre(l):<15}|", end="\r")
         time.sleep(0.2)
 except KeyboardInterrupt:
     print("\n\nBilan :")
     print(f"  Erreurs I2C : {erreurs}" + ("  -> si elles arrivent quand le potar est en bout de course,"
           " il court-circuite le 3,3 V (voir le PDF)" if erreurs else ""))
-    for nom, entree in (("potar", "A0"), ("ldr", "A1")):
+    for nom, entree in (("potar", "A1"), ("ldr", "A0")):
         if maxi[nom] == 0 and mini[nom] == 9:
             print(f"  {nom.upper():5} ({entree}) : aucune mesure réussie")
             continue

@@ -19,7 +19,7 @@ import time
 import smbus
 
 ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
-CANAL_LDR = 1                     # A1, comme dans demo2.py
+CANAL_LDR = 0             # LDR sur A0 (branchée ainsi dans la boîte)
 
 
 def ads_lire(bus, canal):

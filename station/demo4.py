@@ -70,8 +70,8 @@ VOLUME_MIN = 10           # en %, potentiomètre tout à gauche (jamais complèt
 VOLUME_MAX = 100          # en %, potentiomètre tout à droite
 
 ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
-CANAL_POTAR = 0           # potentiomètre sur A0
-CANAL_LDR = 1             # LDR sur A1
+CANAL_POTAR = 1           # potentiomètre sur A1 (branché ainsi dans la boîte)
+CANAL_LDR = 0             # LDR sur A0 (branchée ainsi dans la boîte)
 
 ROUGE = (1, 0, 0)
 VERT = (0, 1, 0)
