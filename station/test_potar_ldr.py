@@ -23,6 +23,7 @@ def ads_lire(bus, canal):
     """Tension sur A0..A3, en volts. Fait EXACTEMENT comme les commandes qui marchent :
        i2cset -y 1 0x4b 0x01 0xc3 0x83 i   puis   i2cget -y 1 0x4b 0x00 w"""
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
+    time.sleep(0.01)                                   # petite pause : l'ADS n'aime pas les échanges collés
     try:
         bus.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
     except OSError:
@@ -38,15 +39,30 @@ def ads_lire(bus, canal):
     return valeur * 4.096 / 32768
 
 
+def ads_retrouver(bus):
+    """L'ADS1115 change parfois d'adresse (0x48 à 0x4B) : on le recherche."""
+    global ADS_ADRESSE
+    for adresse in (0x48, 0x49, 0x4A, 0x4B):
+        try:
+            bus.read_word_data(adresse, 0x01)
+            if adresse != ADS_ADRESSE:
+                print(f"\n   -> ADS1115 retrouvé à l'adresse {hex(adresse)} (il a changé d'adresse !)")
+            ADS_ADRESSE = adresse
+            return True
+        except OSError:
+            pass
+    print("\n   -> ADS1115 introuvable sur 0x48..0x4B pour l'instant")
+    return False
+
+
 def barre(v, n=15):
     return "#" * int(min(v / 3.3, 1) * n)
 
 
 bus = smbus.SMBus(1)
-try:
-    bus.read_word_data(ADS_ADRESSE, 0x01)      # lit le réglage, comme i2cget ... 0x01 w
-    print("ADS1115 trouvé (0x4B). Tourne le potar, cache puis éclaire la LDR.\n")
-except OSError:
+if ads_retrouver(bus):
+    print(f"ADS1115 trouvé ({hex(ADS_ADRESSE)}). Tourne le potar, cache puis éclaire la LDR.\n")
+else:
     print("ADS1115 INTROUVABLE à 0x4B.")
     print("  -> vérifie VDD, GND, SDA (broche 3), SCL (broche 5), ADDR au GND")
     print("  -> tape  i2cdetect -y 1  : tu dois voir 4b (et 27 pour l'écran)")
@@ -65,6 +81,7 @@ try:
             # Errno 121 : l'ADS1115 ne répond plus un instant (contact I2C ou alimentation qui chute)
             erreurs += 1
             print(f"\n!! Erreur I2C n°{erreurs} pendant : {e} (dernier potar lu : {dernier_potar} V)")
+            ads_retrouver(bus)
             time.sleep(0.3)
             continue
         dernier_potar = round(p, 2)

@@ -132,6 +132,8 @@ def ads_demarrer():
     try:
         import smbus
         ads = smbus.SMBus(1)
+        if not ads_retrouver():
+            raise OSError("aucune réponse entre 0x48 et 0x4B")
         ads_lire(CANAL_POTAR)
     except (OSError, ImportError) as erreur:
         print("[ADS1115] introuvable (" + str(erreur) + ") : volume fixe, LED au maximum")
@@ -142,6 +144,7 @@ def ads_lire(canal):
     """Renvoie la tension de l'entrée A0..A3, ramenée entre 0 (0 V) et 1 (3,3 V)."""
     # registre de configuration : une mesure, entrée canal / GND, ±4,096 V, 128 mesures/s
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
+    time.sleep(0.01)                                  # petite pause : l'ADS n'aime pas les échanges collés
     ads.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
     time.sleep(0.01)                                  # la mesure prend ~8 ms
     haut, bas = ads.read_i2c_block_data(ADS_ADRESSE, 0x00, 2)
@@ -149,6 +152,21 @@ def ads_lire(canal):
     if valeur > 0x7FFF:                               # nombre négatif (bruit autour de 0 V)
         valeur = 0
     return min(valeur / 26400, 1.0)                   # 3,3 V ≈ 26400 sur ±4,096 V
+
+
+def ads_retrouver():
+    """L'ADS1115 de la station change parfois d'adresse (0x48 à 0x4B) : on le recherche."""
+    global ADS_ADRESSE
+    for adresse in (0x48, 0x49, 0x4A, 0x4B):
+        try:
+            ads.read_word_data(adresse, 0x01)          # lit son réglage : s'il répond, c'est lui
+            if adresse != ADS_ADRESSE:
+                print("[ADS1115] retrouvé à l'adresse", hex(adresse))
+            ADS_ADRESSE = adresse
+            return True
+        except OSError:
+            pass
+    return False
 
 
 def lire_capteurs():
@@ -159,6 +177,7 @@ def lire_capteurs():
         lumiere = ads_lire(CANAL_LDR)
         potar = ads_lire(CANAL_POTAR)
     except OSError:
+        ads_retrouver()                                # on réessaiera à la prochaine lecture
         return
     # LDR : plus il y a de lumière, plus la tension monte -> LED plus fortes
     nouvelle = round(0.25 + 0.75 * lumiere, 1)
