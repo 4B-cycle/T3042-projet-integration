@@ -20,12 +20,19 @@ CANAL_LDR = 1          # A1
 
 
 def ads_lire(bus, canal):
-    """Tension sur A0..A3, en volts (même calcul que demo2.py)."""
+    """Tension sur A0..A3, en volts. Fait EXACTEMENT comme les commandes qui marchent :
+       i2cset -y 1 0x48 0x01 0xc3 0x83 i   puis   i2cget -y 1 0x48 0x00 w"""
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
-    bus.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
-    time.sleep(0.01)
-    haut, bas = bus.read_i2c_block_data(ADS_ADRESSE, 0x00, 2)
-    valeur = (haut << 8) | bas
+    try:
+        bus.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
+    except OSError:
+        raise OSError("écriture (demande de mesure " + "A" + str(canal) + ")")
+    time.sleep(0.03)                                   # on laisse largement le temps de mesurer
+    try:
+        mot = bus.read_word_data(ADS_ADRESSE, 0x00)    # comme i2cget ... w
+    except OSError:
+        raise OSError("lecture (résultat " + "A" + str(canal) + ")")
+    valeur = ((mot & 0xFF) << 8) | (mot >> 8)          # l'ADS envoie l'octet fort en premier
     if valeur > 0x7FFF:
         valeur = 0
     return valeur * 4.096 / 32768
@@ -37,7 +44,7 @@ def barre(v, n=15):
 
 bus = smbus.SMBus(1)
 try:
-    bus.read_byte(ADS_ADRESSE)
+    bus.read_word_data(ADS_ADRESSE, 0x01)      # lit le réglage, comme i2cget ... 0x01 w
     print("ADS1115 trouvé (0x48). Tourne le potar, cache puis éclaire la LDR.\n")
 except OSError:
     print("ADS1115 INTROUVABLE à 0x48.")
@@ -54,10 +61,10 @@ try:
         try:
             p = ads_lire(bus, CANAL_POTAR)
             l = ads_lire(bus, CANAL_LDR)
-        except OSError:
+        except OSError as e:
             # Errno 121 : l'ADS1115 ne répond plus un instant (contact I2C ou alimentation qui chute)
             erreurs += 1
-            print(f"\n!! Erreur I2C n°{erreurs} (dernier potar lu : {dernier_potar} V)")
+            print(f"\n!! Erreur I2C n°{erreurs} pendant : {e} (dernier potar lu : {dernier_potar} V)")
             time.sleep(0.3)
             continue
         dernier_potar = round(p, 2)
@@ -70,6 +77,9 @@ except KeyboardInterrupt:
     print(f"  Erreurs I2C : {erreurs}" + ("  -> si elles arrivent quand le potar est en bout de course,"
           " il court-circuite le 3,3 V (voir le PDF)" if erreurs else ""))
     for nom, entree in (("potar", "A0"), ("ldr", "A1")):
+        if maxi[nom] == 0 and mini[nom] == 9:
+            print(f"  {nom.upper():5} ({entree}) : aucune mesure réussie")
+            continue
         ecart = maxi[nom] - mini[nom]
         if ecart > 0.5:
             verdict = "OK, ça bouge"
