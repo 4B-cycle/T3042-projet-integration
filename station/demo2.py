@@ -135,9 +135,16 @@ def ads_lire(canal):
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
     time.sleep(0.01)                                  # petite pause : l'ADS n'aime pas les échanges collés
     ads.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
-    time.sleep(0.01)                                  # la mesure prend ~8 ms
-    haut, bas = ads.read_i2c_block_data(ADS_ADRESSE, 0x00, 2)
-    valeur = (haut << 8) | bas
+    # on ATTEND que la mesure soit finie (bit 15 du réglage = 1), sinon on relit l'ancienne
+    # mesure… celle de l'autre entrée (c'était le bug du volume bloqué à 90 %)
+    time.sleep(0.009)
+    for _ in range(10):
+        reglage = ads.read_word_data(ADS_ADRESSE, 0x01)
+        if (reglage & 0xFF) & 0x80:                   # l'octet fort arrive en premier : bit 15 = bit 7 du 1er octet
+            break
+        time.sleep(0.003)
+    mot = ads.read_word_data(ADS_ADRESSE, 0x00)
+    valeur = ((mot & 0xFF) << 8) | (mot >> 8)
     if valeur > 0x7FFF:                               # nombre négatif (bruit autour de 0 V)
         valeur = 0
     return min(valeur / 26400, 1.0)                   # 3,3 V ≈ 26400 sur ±4,096 V
