@@ -6,7 +6,7 @@ Branchement de l'ADS1115 (convertisseur analogique -> numérique, bus I2C) :
   - GND  -> GND (broche 6)
   - SCL  -> GPIO 3 / SCL (broche 5)
   - SDA  -> GPIO 2 / SDA (broche 3)
-  - ADDR -> GND  (adresse 0x48)
+  - ADDR -> GND  (adresse 0x4B, vue par i2cdetect -y 1)
   (l'écran LCD est sur le même bus I2C, adresse 0x27 : c'est normal)
 
 Branchement du potentiomètre (3 pattes) :
@@ -21,7 +21,7 @@ Tourne le bouton : la valeur doit aller de ~0 V à ~3,3 V. Ctrl+C pour arrêter.
 import time
 import smbus
 
-ADS_ADRESSE = 0x48
+ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
 CANAL_POTAR = 0                   # A0, comme dans demo2.py
 
 
@@ -40,11 +40,11 @@ def ads_lire(bus, canal):
 bus = smbus.SMBus(1)
 try:
     bus.read_byte(ADS_ADRESSE)
-    print("ADS1115 trouvé à l'adresse 0x48. Tourne le potentiomètre.\n")
+    print("ADS1115 trouvé à l'adresse 0x4B. Tourne le potentiomètre.\n")
 except OSError:
-    print("ADS1115 INTROUVABLE à 0x48.")
+    print("ADS1115 INTROUVABLE à 0x4B.")
     print("  -> vérifie VDD, GND, SDA (broche 3), SCL (broche 5), ADDR au GND")
-    print("  -> tape  i2cdetect -y 1  : tu dois voir 48 (et 27 pour l'écran)")
+    print("  -> tape  i2cdetect -y 1  : tu dois voir 4b (et 27 pour l'écran)")
     raise SystemExit
 
 try:

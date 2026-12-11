@@ -65,7 +65,7 @@ VOLUME = "60%"            # volume de départ (le potentiomètre le change ensui
 VOLUME_MIN = 10           # en %, potentiomètre tout à gauche (jamais complètement muet)
 VOLUME_MAX = 100          # en %, potentiomètre tout à droite
 
-ADS_ADRESSE = 0x48        # ADS1115 : ADDR relié au GND
+ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
 CANAL_POTAR = 0           # potentiomètre sur A0
 CANAL_LDR = 1             # LDR sur A1
 

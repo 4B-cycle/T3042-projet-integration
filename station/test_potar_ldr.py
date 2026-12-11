@@ -2,7 +2,7 @@
 Test du POTENTIOMÈTRE et de la LDR EN MÊME TEMPS (les deux passent par l'ADS1115).
 Mêmes branchements que demo2.py :
 
-ADS1115 (convertisseur analogique -> numérique, bus I2C, adresse 0x48) :
+ADS1115 (convertisseur analogique -> numérique, bus I2C, adresse 0x4B, vue par i2cdetect -y 1) :
   VDD -> 3,3 V (broche 1) · GND -> GND (broche 6)
   SCL -> GPIO 3 (broche 5) · SDA -> GPIO 2 (broche 3) · ADDR -> GND
 Potentiomètre : gauche -> GND · MILIEU -> A0 · droite -> 3,3 V
@@ -14,14 +14,14 @@ Tourne le potentiomètre, puis cache / éclaire la LDR. Ctrl+C pour le bilan.
 import time
 import smbus
 
-ADS_ADRESSE = 0x48
+ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
 CANAL_POTAR = 0        # A0
 CANAL_LDR = 1          # A1
 
 
 def ads_lire(bus, canal):
     """Tension sur A0..A3, en volts. Fait EXACTEMENT comme les commandes qui marchent :
-       i2cset -y 1 0x48 0x01 0xc3 0x83 i   puis   i2cget -y 1 0x48 0x00 w"""
+       i2cset -y 1 0x4b 0x01 0xc3 0x83 i   puis   i2cget -y 1 0x4b 0x00 w"""
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
     try:
         bus.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
@@ -45,11 +45,11 @@ def barre(v, n=15):
 bus = smbus.SMBus(1)
 try:
     bus.read_word_data(ADS_ADRESSE, 0x01)      # lit le réglage, comme i2cget ... 0x01 w
-    print("ADS1115 trouvé (0x48). Tourne le potar, cache puis éclaire la LDR.\n")
+    print("ADS1115 trouvé (0x4B). Tourne le potar, cache puis éclaire la LDR.\n")
 except OSError:
-    print("ADS1115 INTROUVABLE à 0x48.")
+    print("ADS1115 INTROUVABLE à 0x4B.")
     print("  -> vérifie VDD, GND, SDA (broche 3), SCL (broche 5), ADDR au GND")
-    print("  -> tape  i2cdetect -y 1  : tu dois voir 48 (et 27 pour l'écran)")
+    print("  -> tape  i2cdetect -y 1  : tu dois voir 4b (et 27 pour l'écran)")
     raise SystemExit
 
 erreurs = 0

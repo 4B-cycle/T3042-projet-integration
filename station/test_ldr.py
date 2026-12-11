@@ -3,7 +3,7 @@ Test de la LDR (capteur de lumière), mêmes branchements que demo2.py, lue par 
 
 Branchement de l'ADS1115 : identique à test_potar.py
   - VDD -> 3,3 V (broche 1), GND -> GND (broche 6)
-  - SCL -> GPIO 3 (broche 5), SDA -> GPIO 2 (broche 3), ADDR -> GND (adresse 0x48)
+  - SCL -> GPIO 3 (broche 5), SDA -> GPIO 2 (broche 3), ADDR -> GND (adresse 0x4B, vue par i2cdetect -y 1)
 
 Branchement de la LDR = un PONT DIVISEUR (LDR + résistance fixe) :
   - patte 1 de la LDR      -> 3,3 V
@@ -18,7 +18,7 @@ Cache la LDR avec ta main, puis éclaire-la avec ton téléphone. Ctrl+C pour ar
 import time
 import smbus
 
-ADS_ADRESSE = 0x48
+ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
 CANAL_LDR = 1                     # A1, comme dans demo2.py
 
 
@@ -37,11 +37,11 @@ def ads_lire(bus, canal):
 bus = smbus.SMBus(1)
 try:
     bus.read_byte(ADS_ADRESSE)
-    print("ADS1115 trouvé à l'adresse 0x48. Cache puis éclaire la LDR.\n")
+    print("ADS1115 trouvé à l'adresse 0x4B. Cache puis éclaire la LDR.\n")
 except OSError:
-    print("ADS1115 INTROUVABLE à 0x48.")
+    print("ADS1115 INTROUVABLE à 0x4B.")
     print("  -> vérifie VDD, GND, SDA (broche 3), SCL (broche 5), ADDR au GND")
-    print("  -> tape  i2cdetect -y 1  : tu dois voir 48 (et 27 pour l'écran)")
+    print("  -> tape  i2cdetect -y 1  : tu dois voir 4b (et 27 pour l'écran)")
     raise SystemExit
 
 vmin, vmax = 9, 0
