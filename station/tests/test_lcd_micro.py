@@ -16,6 +16,8 @@ Ce que fait le test :
 
 Lancement (depuis le dossier station) :  python3 test_lcd_micro.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "modules"))  # les modules (écran, micro, voix…) sont dans station/modules (dossier voisin)
 import array
 import subprocess
 import time

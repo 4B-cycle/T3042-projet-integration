@@ -19,6 +19,8 @@ au lieu de notre agent Open WebUI. Sert à tester quand on n'a pas accès à Ope
 
 Lancement (depuis le dossier station) :  python3 demo_api_publique.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "modules"))  # les modules (écran, micro, voix…) sont dans station/modules
 import json
 import os
 import queue
@@ -37,7 +39,7 @@ GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désacti
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29
-FICHIER_QUESTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "questions.json")
+FICHIER_QUESTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules", "questions.json")
 PAUSE_LIGNE = 1.5         # secondes entre deux lignes quand la réponse défile
 
 ROUGE = (1, 0, 0)

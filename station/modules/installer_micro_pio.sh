@@ -1,6 +1,7 @@
 #!/bin/bash
-# Compile micro_pio (le micro INMP441 sur le PIO du Pi 5). À lancer depuis le dossier station.
+# Compile micro_pio (le micro INMP441 sur le PIO du Pi 5). Se lance d'où on veut :  bash station/modules/installer_micro_pio.sh
 set -e
+cd "$(dirname "$0")"
 sudo apt install -y git build-essential
 [ -d "$HOME/rpi-utils" ] || git clone --depth 1 https://github.com/raspberrypi/utils.git "$HOME/rpi-utils"
 P="$HOME/rpi-utils/piolib"

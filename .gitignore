@@ -8,4 +8,4 @@ build/
 /src/generated/
 
 # programme compilé sur le Pi
-station/micro_pio
+station/modules/micro_pio

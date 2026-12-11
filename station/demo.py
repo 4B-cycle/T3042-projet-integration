@@ -14,6 +14,8 @@ Démo de la station : 2 boutons, LED RGB, écran LCD 20x4, micro, enceinte Bluet
 
 Lancement (depuis le dossier station) :  python3 demo.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "modules"))  # les modules (écran, micro, voix…) sont dans station/modules
 import queue
 import subprocess
 import time
