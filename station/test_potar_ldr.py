@@ -1,0 +1,70 @@
+"""
+Test du POTENTIOMÈTRE et de la LDR EN MÊME TEMPS (les deux passent par l'ADS1115).
+Mêmes branchements que demo2.py :
+
+ADS1115 (convertisseur analogique -> numérique, bus I2C, adresse 0x48) :
+  VDD -> 3,3 V (broche 1) · GND -> GND (broche 6)
+  SCL -> GPIO 3 (broche 5) · SDA -> GPIO 2 (broche 3) · ADDR -> GND
+Potentiomètre : gauche -> GND · MILIEU -> A0 · droite -> 3,3 V
+LDR : patte 1 -> 3,3 V · patte 2 -> A1 + résistance fixe (10 kohms) -> GND
+
+Lancement (depuis le dossier station) :  python3 test_potar_ldr.py
+Tourne le potentiomètre, puis cache / éclaire la LDR. Ctrl+C pour le bilan.
+"""
+import time
+import smbus
+
+ADS_ADRESSE = 0x48
+CANAL_POTAR = 0        # A0
+CANAL_LDR = 1          # A1
+
+
+def ads_lire(bus, canal):
+    """Tension sur A0..A3, en volts (même calcul que demo2.py)."""
+    config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
+    bus.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
+    time.sleep(0.01)
+    haut, bas = bus.read_i2c_block_data(ADS_ADRESSE, 0x00, 2)
+    valeur = (haut << 8) | bas
+    if valeur > 0x7FFF:
+        valeur = 0
+    return valeur * 4.096 / 32768
+
+
+def barre(v, n=15):
+    return "#" * int(min(v / 3.3, 1) * n)
+
+
+bus = smbus.SMBus(1)
+try:
+    bus.read_byte(ADS_ADRESSE)
+    print("ADS1115 trouvé (0x48). Tourne le potar, cache puis éclaire la LDR.\n")
+except OSError:
+    print("ADS1115 INTROUVABLE à 0x48.")
+    print("  -> vérifie VDD, GND, SDA (broche 3), SCL (broche 5), ADDR au GND")
+    print("  -> tape  i2cdetect -y 1  : tu dois voir 48 (et 27 pour l'écran)")
+    raise SystemExit
+
+mini = {"potar": 9, "ldr": 9}
+maxi = {"potar": 0, "ldr": 0}
+try:
+    while True:
+        p = ads_lire(bus, CANAL_POTAR)
+        l = ads_lire(bus, CANAL_LDR)
+        mini["potar"], maxi["potar"] = min(mini["potar"], p), max(maxi["potar"], p)
+        mini["ldr"], maxi["ldr"] = min(mini["ldr"], l), max(maxi["ldr"], l)
+        print(f"POTAR A0 = {p:4.2f} V |{barre(p):<15}|    LDR A1 = {l:4.2f} V |{barre(l):<15}|", end="\r")
+        time.sleep(0.2)
+except KeyboardInterrupt:
+    print("\n\nBilan :")
+    for nom, entree in (("potar", "A0"), ("ldr", "A1")):
+        ecart = maxi[nom] - mini[nom]
+        if ecart > 0.5:
+            verdict = "OK, ça bouge"
+        elif maxi[nom] < 0.1:
+            verdict = "toujours ~0 V -> pas de 3,3 V, ou fil pas sur " + entree
+        elif mini[nom] > 3.1:
+            verdict = "toujours ~3,3 V -> GND manquant"
+        else:
+            verdict = "bouge presque pas -> vérifier le branchement"
+        print(f"  {nom.upper():5} ({entree}) : de {mini[nom]:.2f} à {maxi[nom]:.2f} V -> {verdict}")
