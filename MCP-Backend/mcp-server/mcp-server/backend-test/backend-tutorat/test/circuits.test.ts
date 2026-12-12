@@ -414,4 +414,16 @@ describe("routes de l'atelier électronique", () => {
       expect(prismaMock.schemaCircuit.update).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("fichiers statiques UI (/ui/)", () => {
+    it("sert GET /ui/circuit.html en text/html (200) et les modules JS", async () => {
+      const rHtml = await app.inject({ method: "GET", url: "/ui/circuit.html" });
+      expect(rHtml.statusCode).toBe(200);
+      expect(rHtml.headers["content-type"]).toContain("text/html");
+      expect(rHtml.body).toContain("Atelier Électronique");
+
+      const rJs = await app.inject({ method: "GET", url: "/ui/js/main.js" });
+      expect(rJs.statusCode).toBe(200);
+    });
+  });
 });

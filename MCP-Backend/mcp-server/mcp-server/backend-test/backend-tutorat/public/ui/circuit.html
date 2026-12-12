@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Atelier Électronique — ELO1</title>
+    <link rel="stylesheet" href="./css/circuit.css" />
+  </head>
+  <body>
+    <!-- Écran d'erreur si le lien signé est absent, invalide ou expiré -->
+    <div id="ecran-erreur" class="ecran-erreur cache" role="alert">
+      <div class="carte-erreur">
+        <h1>Accès à l'atelier impossible</h1>
+        <p id="message-erreur">Le lien d'accès est invalide ou a expiré.</p>
+        <p class="indice-erreur">
+          Demande un nouveau lien à ton assistant ou reconnecte-toi depuis ton espace.
+        </p>
+      </div>
+    </div>
+
+    <!-- Interface principale -->
+    <div id="app-shell" class="app-shell">
+      <header class="topbar">
+        <div class="topbar-gauche">
+          <div class="titre-bloc">
+            <h1 id="titre-exercice">Atelier Électronique</h1>
+            <div class="meta-badges">
+              <span id="badge-matiere" class="badge badge-neutre">—</span>
+              <span id="badge-type-circuit" class="badge badge-neutre">—</span>
+              <span id="badge-mode" class="badge badge-etudiant">Chargement...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-outils" role="toolbar" aria-label="Outils de schéma">
+          <button type="button" id="btn-outil-select" class="btn-outil actif" title="Sélection / Déplacement (V)">
+            <span>Sélection</span>
+            <kbd>V</kbd>
+          </button>
+          <button type="button" id="btn-outil-fil" class="btn-outil" title="Tracer un fil (W)">
+            <span>Fil</span>
+            <kbd>W</kbd>
+          </button>
+          <button type="button" id="btn-outil-sonde" class="btn-outil" title="Sonde multimètre / Continuité (P)">
+            <span>Sonde</span>
+            <kbd>P</kbd>
+          </button>
+
+          <span class="separateur-v"></span>
+
+          <button type="button" id="btn-pivoter" class="btn-action" title="Pivoter de 90° (R)">
+            Pivoter <kbd>R</kbd>
+          </button>
+          <button type="button" id="btn-supprimer" class="btn-action" title="Supprimer la sélection (Suppr)">
+            Supprimer
+          </button>
+          <button type="button" id="btn-annuler" class="btn-action" title="Annuler (Ctrl+Z)">
+            Annuler
+          </button>
+          <button type="button" id="btn-reinitialiser" class="btn-action" title="Revenir au schéma initial">
+            Réinitialiser
+          </button>
+
+          <span class="separateur-v"></span>
+
+          <button type="button" id="btn-zoom-moins" class="btn-icone" title="Zoom arrière">−</button>
+          <span id="indicateur-zoom" class="indicateur-zoom">100%</span>
+          <button type="button" id="btn-zoom-plus" class="btn-icone" title="Zoom avant">+</button>
+          <button type="button" id="btn-centrer" class="btn-action" title="Centrer la vue">Centrer</button>
+        </div>
+
+        <div class="topbar-droite">
+          <div id="controles-prof-top" class="controles-prof-top cache">
+            <div class="bascule-schema" role="group" aria-label="Schéma édité">
+              <button type="button" id="btn-mode-initial" class="btn-bascule">Schéma initial</button>
+              <button type="button" id="btn-mode-solution" class="btn-bascule actif">Schéma solution</button>
+            </div>
+            <button type="button" id="btn-enregistrer-prof" class="btn-succes">
+              Enregistrer dans la base
+            </button>
+          </div>
+
+          <button type="button" id="btn-verifier" class="btn-primaire">
+            Vérifier mon circuit
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <!-- Palette de composants -->
+        <aside class="panneau-gauche">
+          <div class="panneau-titre">
+            <h2>Composants</h2>
+            <span id="info-palette" class="sous-titre">Cliquer pour placer</span>
+          </div>
+          <div id="liste-composants" class="liste-composants"></div>
+
+          <div class="aide-raccourcis">
+            <h3>Raccourcis</h3>
+            <ul>
+              <li><kbd>V</kbd> Sélectionner / déplacer</li>
+              <li><kbd>W</kbd> Tracer un fil</li>
+              <li><kbd>P</kbd> Sonde multimètre</li>
+              <li><kbd>R</kbd> Pivoter à 90°</li>
+              <li><kbd>Suppr</kbd> Supprimer l'élément</li>
+              <li><kbd>Ctrl+Z</kbd> Annuler</li>
+              <li><kbd>Échap</kbd> Annuler l'action</li>
+            </ul>
+          </div>
+        </aside>
+
+        <!-- Zone de dessin SVG -->
+        <section class="zone-canvas">
+          <div id="banniere-prof" class="banniere-prof cache">
+            <span id="texte-banniere-prof">Édition du schéma solution</span>
+            <span id="statut-sauvegarde" class="statut-sauvegarde"></span>
+          </div>
+
+          <div id="canvas-conteneur" class="canvas-conteneur">
+            <svg id="circuit-svg" class="circuit-svg" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <pattern id="grille-mineure" width="32" height="32" patternUnits="userSpaceOnUse">
+                  <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#e2e8f0" stroke-width="1" />
+                  <circle cx="0" cy="0" r="1.1" fill="#cbd5e1" />
+                </pattern>
+                <pattern id="grille-majeure" width="160" height="160" patternUnits="userSpaceOnUse">
+                  <rect width="160" height="160" fill="url(#grille-mineure)" />
+                  <path d="M 160 0 L 0 0 0 160" fill="none" stroke="#cbd5e1" stroke-width="1.2" />
+                </pattern>
+              </defs>
+              <g id="viewport">
+                <rect
+                  id="fond-grille"
+                  x="-10000"
+                  y="-10000"
+                  width="20000"
+                  height="20000"
+                  fill="url(#grille-majeure)"
+                />
+                <g id="couche-surbrillance"></g>
+                <g id="couche-fils"></g>
+                <g id="couche-jonctions"></g>
+                <g id="couche-composants"></g>
+                <g id="couche-apercu"></g>
+              </g>
+            </svg>
+          </div>
+
+          <footer class="barre-etat">
+            <span id="coord-curseur">Grille : (0, 0)</span>
+            <span id="mode-action-etat">Outil : Sélection</span>
+            <span id="compteur-elements">0 composants · 0 fils</span>
+          </footer>
+        </section>
+
+        <!-- Panneau droit : énoncé, inspecteur, sonde, résultats -->
+        <aside class="panneau-droite">
+          <section class="carte">
+            <h2>Énoncé</h2>
+            <p id="texte-enonce" class="texte-enonce">Chargement de l'exercice...</p>
+          </section>
+
+          <section id="carte-inspecteur" class="carte">
+            <h2>Propriétés</h2>
+            <div id="inspecteur-vide" class="texte-secondaire">
+              Sélectionne un composant ou un fil sur la grille pour modifier ses propriétés.
+            </div>
+            <div id="inspecteur-composant" class="inspecteur-form cache">
+              <div class="champ">
+                <label for="input-comp-id">Identifiant</label>
+                <input id="input-comp-id" type="text" readonly />
+              </div>
+              <div class="champ">
+                <label for="input-comp-type">Type</label>
+                <input id="input-comp-type" type="text" readonly />
+              </div>
+              <div class="champ">
+                <label for="input-comp-label">Label</label>
+                <input id="input-comp-label" type="text" placeholder="ex. R1, D1, Vcc" maxlength="40" />
+              </div>
+              <div class="champ">
+                <label for="input-comp-valeur">Valeur</label>
+                <input id="input-comp-valeur" type="text" placeholder="ex. 10k, 100nF, 5V" maxlength="40" />
+              </div>
+              <div class="champ-ligne">
+                <span id="info-rotation" class="texte-secondaire">Rotation : 0°</span>
+                <button type="button" id="btn-inspecteur-pivoter" class="btn-petit">Pivoter 90°</button>
+              </div>
+            </div>
+            <div id="inspecteur-fil" class="inspecteur-form cache">
+              <p id="info-fil" class="texte-secondaire"></p>
+              <button type="button" id="btn-supprimer-fil" class="btn-petit btn-danger-leger">
+                Supprimer ce fil
+              </button>
+            </div>
+          </section>
+
+          <section id="carte-prof" class="carte cache">
+            <h2>Configuration Professeur</h2>
+            <div class="champ">
+              <label for="select-type-circuit">Type de circuit</label>
+              <select id="select-type-circuit">
+                <option value="filtre_rc">Filtre RC</option>
+                <option value="redressement">Redressement</option>
+                <option value="commutation_transistor">Commutation transistor</option>
+                <option value="pont_diviseur">Pont diviseur</option>
+                <option value="circuit_rl">Circuit RL</option>
+                <option value="libre">Autre / Libre</option>
+              </select>
+            </div>
+            <div class="champ">
+              <label>Composants autorisés (mode étudiant)</label>
+              <div id="liste-autorises-prof" class="grille-cases"></div>
+            </div>
+          </section>
+
+          <section id="carte-sonde" class="carte">
+            <h2>Sonde &amp; Aperçu électrique</h2>
+            <div id="contenu-sonde" class="texte-secondaire">
+              Active l'outil <strong>Sonde (P)</strong> et clique sur un fil ou une broche pour inspecter le nœud équipotentiel.
+            </div>
+            <div id="etat-electrique-global" class="etat-electrique"></div>
+          </section>
+
+          <section id="carte-resultats" class="carte">
+            <div class="entete-resultats">
+              <h2>Correction</h2>
+              <span id="badge-score" class="badge badge-neutre cache">—</span>
+            </div>
+            <div id="contenu-resultats" class="texte-secondaire">
+              Clique sur <strong>Vérifier mon circuit</strong> pour évaluer ton montage.
+            </div>
+            <ul id="liste-diagnostics" class="liste-diagnostics"></ul>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="./js/main.js"></script>
+  </body>
+</html>

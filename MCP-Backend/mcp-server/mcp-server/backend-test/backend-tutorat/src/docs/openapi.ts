@@ -14,9 +14,15 @@ const jsonErreur = {
   "application/json": { schema: { $ref: "#/components/schemas/Erreur" } },
 };
 
-const ref = (nom: string): OpenAPIV3.ReferenceObject => ({ $ref: `#/components/schemas/${nom}` });
-const paramRef = (nom: string): OpenAPIV3.ReferenceObject => ({ $ref: `#/components/parameters/${nom}` });
-const repRef = (nom: string): OpenAPIV3.ReferenceObject => ({ $ref: `#/components/responses/${nom}` });
+const ref = (nom: string): OpenAPIV3.ReferenceObject => ({
+  $ref: `#/components/schemas/${nom}`,
+});
+const paramRef = (nom: string): OpenAPIV3.ReferenceObject => ({
+  $ref: `#/components/parameters/${nom}`,
+});
+const repRef = (nom: string): OpenAPIV3.ReferenceObject => ({
+  $ref: `#/components/responses/${nom}`,
+});
 
 // ---------- Document ----------
 
@@ -46,12 +52,25 @@ export const openapiDocument: OpenAPIV3.Document = {
   servers: [{ url: "/", description: "Serveur courant" }],
   tags: [
     { name: "Système", description: "Vérification du serveur" },
-    { name: "Rappels", description: "Rappels manuels et événements Moodle importés" },
-    { name: "Agenda", description: "Connexion du calendrier Moodle et du canal ntfy" },
+    {
+      name: "Rappels",
+      description: "Rappels manuels et événements Moodle importés",
+    },
+    {
+      name: "Agenda",
+      description: "Connexion du calendrier Moodle et du canal ntfy",
+    },
     { name: "Exercices", description: "Banque d'exercices" },
-    { name: "Difficultés", description: "Notions mal maîtrisées par l'étudiant" },
+    { name: "Examens", description: "Examens blancs et exercices associés" },
+    {
+      name: "Difficultés",
+      description: "Notions mal maîtrisées par l'étudiant",
+    },
     { name: "Cours", description: "Recherche dans les cours" },
-    { name: "Progression", description: "Résultats d'exercices et bilan, privés à chaque étudiant" },
+    {
+      name: "Progression",
+      description: "Résultats d'exercices et bilan, privés à chaque étudiant",
+    },
   ],
   // Les DEUX éléments dans le même objet = les deux sont exigés (jeton ET JWT d'identité).
   security: [{ bearerAuth: [], openWebUiJwt: [] }],
@@ -62,7 +81,8 @@ export const openapiDocument: OpenAPIV3.Document = {
       get: {
         tags: ["Système"],
         summary: "Vérifier que le serveur tourne",
-        description: "Route publique (sans jeton), utile pour Docker ou la supervision.",
+        description:
+          "Route publique (sans jeton), utile pour Docker ou la supervision.",
         security: [],
         responses: {
           "200": {
@@ -91,7 +111,11 @@ export const openapiDocument: OpenAPIV3.Document = {
         responses: {
           "200": {
             description: "Liste des rappels",
-            content: { "application/json": { schema: { type: "array", items: ref("Rappel") } } },
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Rappel") },
+              },
+            },
           },
           "401": repRef("NonAutorise"),
           "400": repRef("Invalide"),
@@ -115,7 +139,8 @@ export const openapiDocument: OpenAPIV3.Document = {
           "400": repRef("Invalide"),
           "401": repRef("NonAutorise"),
           "409": {
-            description: "Un rappel avec ce `uid_externe` existe déjà pour cet étudiant",
+            description:
+              "Un rappel avec ce `uid_externe` existe déjà pour cet étudiant",
             content: jsonErreur,
           },
         },
@@ -132,7 +157,9 @@ export const openapiDocument: OpenAPIV3.Document = {
           "Un rappel qui n'appartient pas à cet étudiant donne un 404.",
         requestBody: {
           required: true,
-          content: { "application/json": { schema: ref("RappelModification") } },
+          content: {
+            "application/json": { schema: ref("RappelModification") },
+          },
         },
         responses: {
           "200": {
@@ -147,7 +174,8 @@ export const openapiDocument: OpenAPIV3.Document = {
       delete: {
         tags: ["Rappels"],
         summary: "Supprimer un rappel",
-        description: "Un rappel qui n'appartient pas à cet étudiant donne un 404.",
+        description:
+          "Un rappel qui n'appartient pas à cet étudiant donne un 404.",
         responses: {
           "204": { description: "Rappel supprimé (pas de contenu)" },
           "400": repRef("Invalide"),
@@ -210,7 +238,11 @@ export const openapiDocument: OpenAPIV3.Document = {
           "403": repRef("Interdit"),
           "200": {
             description: "Liste des agendas",
-            content: { "application/json": { schema: { type: "array", items: ref("Agenda") } } },
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Agenda") },
+              },
+            },
           },
           "401": repRef("NonAutorise"),
         },
@@ -246,10 +278,61 @@ export const openapiDocument: OpenAPIV3.Document = {
         responses: {
           "200": {
             description: "Liste d'exercices (éventuellement vide)",
-            content: { "application/json": { schema: { type: "array", items: ref("Exercice") } } },
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Exercice") },
+              },
+            },
           },
           "400": repRef("Invalide"),
           "401": repRef("NonAutorise"),
+        },
+      },
+    },
+
+    // ----- Examens -----
+    "/examens": {
+      get: {
+        tags: ["Examens"],
+        summary: "Lister tous les examens",
+        description: "Renvoie les examens triés par date prévue croissante.",
+        responses: {
+          "200": {
+            description: "Liste des examens",
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Examen") },
+              },
+            },
+          },
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+        },
+      },
+    },
+    "/examens/{idExamen}": {
+      parameters: [
+        {
+          name: "idExamen",
+          in: "path",
+          required: true,
+          description: "Identifiant de l'examen",
+          schema: { type: "integer", minimum: 1 },
+          example: 1,
+        },
+      ],
+      get: {
+        tags: ["Examens"],
+        summary: "Lire le détail d'un examen et ses exercices",
+        responses: {
+          "200": {
+            description: "Détail de l'examen avec ses exercices",
+            content: { "application/json": { schema: ref("ExamenDetail") } },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "404": repRef("Introuvable"),
         },
       },
     },
@@ -264,7 +347,11 @@ export const openapiDocument: OpenAPIV3.Document = {
         responses: {
           "200": {
             description: "Liste des difficultés",
-            content: { "application/json": { schema: { type: "array", items: ref("Difficulte") } } },
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Difficulte") },
+              },
+            },
           },
           "400": repRef("Invalide"),
           "401": repRef("NonAutorise"),
@@ -321,7 +408,8 @@ export const openapiDocument: OpenAPIV3.Document = {
       get: {
         tags: ["Progression"],
         summary: "Bilan de progression par matière",
-        description: "Un étudiant sans résultat obtient `total_tentatives: 0` et une liste vide (rien n'est créé).",
+        description:
+          "Un étudiant sans résultat obtient `total_tentatives: 0` et une liste vide (rien n'est créé).",
         responses: {
           "200": {
             description: "Bilan",
@@ -389,13 +477,20 @@ export const openapiDocument: OpenAPIV3.Document = {
             name: "t",
             in: "query",
             required: true,
-            description: "Jeton signé contenu dans le lien (valable 15 minutes)",
+            description:
+              "Jeton signé contenu dans le lien (valable 15 minutes)",
             schema: { type: "string", minLength: 1, maxLength: 2000 },
           },
         ],
         responses: {
-          "200": { description: "Page HTML du dashboard", content: { "text/html": { schema: { type: "string" } } } },
-          "401": { description: "Lien invalide ou expiré (page HTML d'explication)", content: { "text/html": { schema: { type: "string" } } } },
+          "200": {
+            description: "Page HTML du dashboard",
+            content: { "text/html": { schema: { type: "string" } } },
+          },
+          "401": {
+            description: "Lien invalide ou expiré (page HTML d'explication)",
+            content: { "text/html": { schema: { type: "string" } } },
+          },
         },
       },
     },
@@ -429,7 +524,11 @@ export const openapiDocument: OpenAPIV3.Document = {
         responses: {
           "200": {
             description: "Liste de cours (éventuellement vide)",
-            content: { "application/json": { schema: { type: "array", items: ref("Cours") } } },
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("Cours") },
+              },
+            },
           },
           "400": repRef("Invalide"),
           "401": repRef("NonAutorise"),
@@ -443,7 +542,8 @@ export const openapiDocument: OpenAPIV3.Document = {
       bearerAuth: {
         type: "http",
         scheme: "bearer",
-        description: "Jeton « étudiant » partagé avec le MCP (variable BACKEND_TOKEN).",
+        description:
+          "Jeton « étudiant » partagé avec le MCP (variable BACKEND_TOKEN).",
       },
       openWebUiJwt: {
         type: "apiKey",
@@ -456,7 +556,8 @@ export const openapiDocument: OpenAPIV3.Document = {
       serviceAuth: {
         type: "http",
         scheme: "bearer",
-        description: "Jeton « service » de la boucle automatique du MCP (variable BACKEND_SERVICE_TOKEN).",
+        description:
+          "Jeton « service » de la boucle automatique du MCP (variable BACKEND_SERVICE_TOKEN).",
       },
     },
 
@@ -465,8 +566,14 @@ export const openapiDocument: OpenAPIV3.Document = {
         name: "id",
         in: "path",
         required: true,
-        description: "Identifiant Open WebUI de l'étudiant (lettres, chiffres, _ et - uniquement)",
-        schema: { type: "string", minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" },
+        description:
+          "Identifiant Open WebUI de l'étudiant (lettres, chiffres, _ et - uniquement)",
+        schema: {
+          type: "string",
+          minLength: 1,
+          maxLength: 100,
+          pattern: "^[A-Za-z0-9_-]+$",
+        },
         example: "1",
       },
       RappelId: {
@@ -481,7 +588,8 @@ export const openapiDocument: OpenAPIV3.Document = {
 
     responses: {
       Interdit: {
-        description: "Accès refusé : cette route ou les données de cet étudiant ne sont pas accessibles avec cette identité",
+        description:
+          "Accès refusé : cette route ou les données de cet étudiant ne sont pas accessibles avec cette identité",
         content: {
           "application/json": {
             schema: ref("Erreur"),
@@ -490,7 +598,8 @@ export const openapiDocument: OpenAPIV3.Document = {
         },
       },
       NonAutorise: {
-        description: "Jeton absent ou incorrect, ou JWT d'identité manquant, invalide ou expiré",
+        description:
+          "Jeton absent ou incorrect, ou JWT d'identité manquant, invalide ou expiré",
         content: {
           "application/json": {
             schema: ref("Erreur"),
@@ -499,7 +608,8 @@ export const openapiDocument: OpenAPIV3.Document = {
         },
       },
       Invalide: {
-        description: "Données invalides (format, longueur, valeur hors plage...)",
+        description:
+          "Données invalides (format, longueur, valeur hors plage...)",
         content: { "application/json": { schema: ref("ErreurValidation") } },
       },
       Introuvable: {
@@ -518,7 +628,10 @@ export const openapiDocument: OpenAPIV3.Document = {
         type: "object",
         required: ["url", "expire_a", "valable_secondes"],
         properties: {
-          url: { type: "string", example: "http://192.168.1.20:8001/dashboard?t=eyJhbGciOi..." },
+          url: {
+            type: "string",
+            example: "http://192.168.1.20:8001/dashboard?t=eyJhbGciOi...",
+          },
           expire_a: { type: "string", format: "date-time" },
           valable_secondes: { type: "integer", example: 900 },
         },
@@ -528,32 +641,78 @@ export const openapiDocument: OpenAPIV3.Document = {
         required: ["exercice_id", "niveau", "etat", "tentatives", "score"],
         properties: {
           exercice_id: { type: "integer" },
-          niveau: { type: "integer", description: "1 (facile) à 3 (difficile)" },
-          etat: { type: "string", enum: ["reussi", "a_retravailler", "pas_fait"] },
+          niveau: {
+            type: "integer",
+            description: "1 (facile) à 3 (difficile)",
+          },
+          etat: {
+            type: "string",
+            enum: ["reussi", "a_retravailler", "pas_fait"],
+          },
           tentatives: { type: "integer" },
           score: { type: "integer", nullable: true },
         },
       },
       Chapitre: {
         type: "object",
-        required: ["cours_id", "titre", "matiere", "maitrise", "statut", "exercices_total", "exercices_tentes", "exercices_reussis", "tentatives", "derniere_activite", "par_niveau", "cases"],
+        required: [
+          "cours_id",
+          "titre",
+          "matiere",
+          "maitrise",
+          "statut",
+          "exercices_total",
+          "exercices_tentes",
+          "exercices_reussis",
+          "tentatives",
+          "derniere_activite",
+          "par_niveau",
+          "cases",
+        ],
         properties: {
-          cours_id: { type: "integer", nullable: true, description: "null = « Exercices généraux » d'une matière" },
+          cours_id: {
+            type: "integer",
+            nullable: true,
+            description: "null = « Exercices généraux » d'une matière",
+          },
           titre: { type: "string", example: "Le modèle OSI" },
           matiere: { type: "string", example: "réseau" },
-          maitrise: { type: "integer", nullable: true, minimum: 0, maximum: 100, description: "null si le chapitre n'a aucun exercice" },
-          statut: { type: "string", enum: ["sans_exercice", "pas_commence", "a_travailler", "en_progres", "acquis"] },
+          maitrise: {
+            type: "integer",
+            nullable: true,
+            minimum: 0,
+            maximum: 100,
+            description: "null si le chapitre n'a aucun exercice",
+          },
+          statut: {
+            type: "string",
+            enum: [
+              "sans_exercice",
+              "pas_commence",
+              "a_travailler",
+              "en_progres",
+              "acquis",
+            ],
+          },
           exercices_total: { type: "integer" },
           exercices_tentes: { type: "integer" },
           exercices_reussis: { type: "integer" },
           tentatives: { type: "integer" },
-          derniere_activite: { type: "string", format: "date-time", nullable: true },
+          derniere_activite: {
+            type: "string",
+            format: "date-time",
+            nullable: true,
+          },
           par_niveau: {
             type: "array",
             items: {
               type: "object",
               required: ["niveau", "total", "reussis"],
-              properties: { niveau: { type: "integer" }, total: { type: "integer" }, reussis: { type: "integer" } },
+              properties: {
+                niveau: { type: "integer" },
+                total: { type: "integer" },
+                reussis: { type: "integer" },
+              },
             },
           },
           cases: { type: "array", items: ref("CaseExercice") },
@@ -561,11 +720,29 @@ export const openapiDocument: OpenAPIV3.Document = {
       },
       Chapitres: {
         type: "object",
-        required: ["genere_le", "maitrise_globale", "chapitres_total", "chapitres_acquis", "exercices_total", "exercices_tentes", "exercices_reussis", "tentatives", "matieres"],
+        required: [
+          "genere_le",
+          "maitrise_globale",
+          "chapitres_total",
+          "chapitres_acquis",
+          "exercices_total",
+          "exercices_tentes",
+          "exercices_reussis",
+          "tentatives",
+          "matieres",
+        ],
         properties: {
           genere_le: { type: "string", format: "date-time" },
-          maitrise_globale: { type: "integer", nullable: true, minimum: 0, maximum: 100 },
-          chapitres_total: { type: "integer", description: "Chapitres qui ont au moins un exercice" },
+          maitrise_globale: {
+            type: "integer",
+            nullable: true,
+            minimum: 0,
+            maximum: 100,
+          },
+          chapitres_total: {
+            type: "integer",
+            description: "Chapitres qui ont au moins un exercice",
+          },
           chapitres_acquis: { type: "integer" },
           exercices_total: { type: "integer" },
           exercices_tentes: { type: "integer" },
@@ -605,7 +782,13 @@ export const openapiDocument: OpenAPIV3.Document = {
 
       Rappel: {
         type: "object",
-        required: ["id", "titre", "date_heure", "uid_externe", "palier_notifie"],
+        required: [
+          "id",
+          "titre",
+          "date_heure",
+          "uid_externe",
+          "palier_notifie",
+        ],
         properties: {
           id: { type: "integer", example: 12 },
           titre: { type: "string", example: "Examen de réseau" },
@@ -618,12 +801,14 @@ export const openapiDocument: OpenAPIV3.Document = {
           uid_externe: {
             type: "string",
             nullable: true,
-            description: "Identifiant de l'événement Moodle ; null pour un rappel manuel",
+            description:
+              "Identifiant de l'événement Moodle ; null pour un rappel manuel",
           },
           palier_notifie: {
             type: "integer",
             nullable: true,
-            description: "Dernier palier de notification envoyé, en heures (72, 24, 2) ; null si aucun",
+            description:
+              "Dernier palier de notification envoyé, en heures (72, 24, 2) ; null si aucun",
             example: 24,
           },
         },
@@ -632,13 +817,24 @@ export const openapiDocument: OpenAPIV3.Document = {
         type: "object",
         required: ["titre", "date_heure"],
         properties: {
-          titre: { type: "string", minLength: 1, maxLength: 200, example: "Réviser le chapitre 3" },
+          titre: {
+            type: "string",
+            minLength: 1,
+            maxLength: 200,
+            example: "Réviser le chapitre 3",
+          },
           date_heure: {
             type: "string",
-            description: "AAAA-MM-JJ HH:MM (le format ISO avec T est accepté ; pas de fuseau ni de Z)",
+            description:
+              "AAAA-MM-JJ HH:MM (le format ISO avec T est accepté ; pas de fuseau ni de Z)",
             example: "2026-11-05 14:00",
           },
-          uid_externe: { type: "string", nullable: true, minLength: 1, maxLength: 500 },
+          uid_externe: {
+            type: "string",
+            nullable: true,
+            minLength: 1,
+            maxLength: 500,
+          },
         },
       },
       RappelModification: {
@@ -656,7 +852,11 @@ export const openapiDocument: OpenAPIV3.Document = {
         required: ["etudiant_id", "url_ical", "sujet_ntfy"],
         properties: {
           etudiant_id: { type: "string", example: "1" },
-          url_ical: { type: "string", format: "uri", description: "Contient un jeton Moodle personnel (secret)" },
+          url_ical: {
+            type: "string",
+            format: "uri",
+            description: "Contient un jeton Moodle personnel (secret)",
+          },
           sujet_ntfy: { type: "string", description: "Sujet ntfy (secret)" },
         },
       },
@@ -668,8 +868,10 @@ export const openapiDocument: OpenAPIV3.Document = {
             type: "string",
             format: "uri",
             maxLength: 2000,
-            description: "https uniquement, sur l'hôte autorisé (AGENDA_HOTE_AUTORISE)",
-            example: "https://moodle.ephec.be/calendar/export_execute.php?userid=0&authtoken=xxxx",
+            description:
+              "https uniquement, sur l'hôte autorisé (AGENDA_HOTE_AUTORISE)",
+            example:
+              "https://moodle.ephec.be/calendar/export_execute.php?userid=0&authtoken=xxxx",
           },
           sujet_ntfy: {
             type: "string",
@@ -696,18 +898,75 @@ export const openapiDocument: OpenAPIV3.Document = {
           source: {
             type: "string",
             nullable: true,
-            description: "PDF et page d'où vient l'énoncé (null si saisi à la main)",
+            description:
+              "PDF et page d'où vient l'énoncé (null si saisi à la main)",
             example: "Electronique 1 Cours v2.6.pdf, p. 38",
           },
         },
+      },
+
+      Examen: {
+        type: "object",
+        required: ["id", "titre", "matiere", "date_prevue"],
+        properties: {
+          id: { type: "integer", example: 1 },
+          titre: { type: "string", example: "Examen blanc – Électronique" },
+          matiere: { type: "string", example: "Électronique analogique" },
+          date_prevue: {
+            type: "string",
+            nullable: true,
+            example: "2026-12-15 14:00",
+          },
+        },
+      },
+      ExamenDetail: {
+        allOf: [
+          ref("Examen"),
+          {
+            type: "object",
+            required: ["exercices"],
+            properties: {
+              exercices: {
+                type: "array",
+                items: {
+                  type: "object",
+                  required: ["id", "niveau", "enonce"],
+                  properties: {
+                    id: { type: "integer", example: 10 },
+                    niveau: {
+                      type: "integer",
+                      minimum: 1,
+                      maximum: 3,
+                      example: 2,
+                    },
+                    enonce: {
+                      type: "string",
+                      example: "Énoncé de l'exercice...",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        ],
       },
 
       Difficulte: {
         type: "object",
         required: ["matiere", "notion"],
         properties: {
-          matiere: { type: "string", minLength: 1, maxLength: 100, example: "réseau" },
-          notion: { type: "string", minLength: 1, maxLength: 200, example: "calcul de masques de sous-réseau" },
+          matiere: {
+            type: "string",
+            minLength: 1,
+            maxLength: 100,
+            example: "réseau",
+          },
+          notion: {
+            type: "string",
+            minLength: 1,
+            maxLength: 200,
+            example: "calcul de masques de sous-réseau",
+          },
         },
       },
 
@@ -717,7 +976,13 @@ export const openapiDocument: OpenAPIV3.Document = {
         properties: {
           exercice_id: { type: "integer", minimum: 1, example: 3 },
           reussi: { type: "boolean", example: true },
-          score: { type: "integer", nullable: true, minimum: 0, maximum: 100, example: 80 },
+          score: {
+            type: "integer",
+            nullable: true,
+            minimum: 0,
+            maximum: 100,
+            example: 80,
+          },
         },
       },
       Resultat: {
@@ -739,12 +1004,22 @@ export const openapiDocument: OpenAPIV3.Document = {
             type: "array",
             items: {
               type: "object",
-              required: ["matiere", "tentatives", "reussies", "taux_reussite", "derniere_tentative"],
+              required: [
+                "matiere",
+                "tentatives",
+                "reussies",
+                "taux_reussite",
+                "derniere_tentative",
+              ],
               properties: {
                 matiere: { type: "string", example: "réseau" },
                 tentatives: { type: "integer", example: 8 },
                 reussies: { type: "integer", example: 6 },
-                taux_reussite: { type: "integer", description: "Pourcentage arrondi", example: 75 },
+                taux_reussite: {
+                  type: "integer",
+                  description: "Pourcentage arrondi",
+                  example: 75,
+                },
                 derniere_tentative: { type: "string", format: "date-time" },
               },
             },
@@ -763,11 +1038,16 @@ export const openapiDocument: OpenAPIV3.Document = {
             type: "string",
             example: "Les 7 couches du modèle OSI et le rôle de chacune.",
           },
-          chapitre: { type: "string", nullable: true, example: "Chapitre 2 : les diodes et leurs applications" },
+          chapitre: {
+            type: "string",
+            nullable: true,
+            example: "Chapitre 2 : les diodes et leurs applications",
+          },
           source: {
             type: "string",
             nullable: true,
-            description: "PDF et pages d'où vient la notion (null si saisie à la main)",
+            description:
+              "PDF et pages d'où vient la notion (null si saisie à la main)",
             example: "Electronique 1 Cours v2.6.pdf, p. 37-39",
           },
         },
