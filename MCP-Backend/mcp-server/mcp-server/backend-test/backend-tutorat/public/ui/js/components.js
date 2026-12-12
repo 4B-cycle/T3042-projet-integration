@@ -1,6 +1,16 @@
 export const GRID_SIZE = 32;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+export const TYPES_COMPOSANTS_MVP = [
+  "source_dc",
+  "source_ac",
+  "gnd",
+  "resistor",
+  "capacitor",
+  "diode",
+  "probe",
+];
+
 export const TYPES_COMPOSANTS = [
   "source_dc",
   "source_ac",
@@ -128,8 +138,8 @@ export const CATALOGUE_COMPOSANTS = {
   },
   probe: {
     type: "probe",
-    libelle: "Sonde",
-    prefixe: "P",
+    libelle: "Sortie (Vout)",
+    prefixe: "Vout",
     valeurDefaut: "",
     broches: [{ nom: "in", dx: 0, dy: 0 }],
   },
@@ -339,4 +349,75 @@ export function creerIconePalette(type) {
   const svg = svgEl("svg", { viewBox: "-40 -26 80 52" });
   svg.appendChild(creerElementSvgSymbole(type));
   return svg;
+}
+
+/**
+ * Calcule le placement optimal du label et de la valeur (en coordonnées locales
+ * autour du centre du composant, toujours droits) pour éviter tout chevauchement
+ * avec les broches et les fils.
+ */
+export function calculerPlacementTextes(composant) {
+  const rot = composant.rotation;
+  const vertical = rot === 90 || rot === 270;
+  const aValeur = Boolean(composant.valeur);
+
+  if (composant.type === "gnd") {
+    return {
+      label: { x: 0, y: 36, anchor: "middle" },
+      valeur: { x: 0, y: 48, anchor: "middle" },
+    };
+  }
+
+  if (composant.type === "probe") {
+    return {
+      label: { x: 0, y: -15, anchor: "middle" },
+      valeur: { x: 0, y: 22, anchor: "middle" },
+    };
+  }
+
+  if (composant.type === "source_dc" || composant.type === "source_ac") {
+    if (!vertical) {
+      return {
+        label: { x: -22, y: aValeur ? -3 : 4, anchor: "end" },
+        valeur: { x: -22, y: 11, anchor: "end" },
+      };
+    }
+    return {
+      label: { x: 0, y: -22, anchor: "middle" },
+      valeur: { x: 0, y: 30, anchor: "middle" },
+    };
+  }
+
+  if (composant.type === "transistor_npn" || composant.type === "transistor_pnp") {
+    if (rot === 0) {
+      return {
+        label: { x: -12, y: -22, anchor: "end" },
+        valeur: { x: -12, y: 28, anchor: "end" },
+      };
+    }
+    if (rot === 180) {
+      return {
+        label: { x: 12, y: -22, anchor: "start" },
+        valeur: { x: 12, y: 28, anchor: "start" },
+      };
+    }
+    return {
+      label: { x: 24, y: aValeur ? -3 : 4, anchor: "start" },
+      valeur: { x: 24, y: 11, anchor: "start" },
+    };
+  }
+
+  // Dipôles horizontaux par défaut (resistor, capacitor, inductor, diode, led, switch)
+  if (vertical) {
+    const decalageX = composant.type === "led" ? 24 : 20;
+    return {
+      label: { x: decalageX, y: aValeur ? -3 : 4, anchor: "start" },
+      valeur: { x: decalageX, y: 11, anchor: "start" },
+    };
+  }
+
+  return {
+    label: { x: 0, y: composant.type === "led" ? -24 : -16, anchor: "middle" },
+    valeur: { x: 0, y: 25, anchor: "middle" },
+  };
 }

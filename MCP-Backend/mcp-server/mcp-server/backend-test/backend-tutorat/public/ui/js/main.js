@@ -7,7 +7,7 @@ import {
 import { AtelierCanvas } from "./canvas.js";
 import {
   CATALOGUE_COMPOSANTS,
-  TYPES_COMPOSANTS,
+  TYPES_COMPOSANTS_MVP,
   creerIconePalette,
   genererIdComposant,
 } from "./components.js";
@@ -29,15 +29,14 @@ const els = {
   appShell: document.getElementById("app-shell"),
   titreExercice: document.getElementById("titre-exercice"),
   badgeMatiere: document.getElementById("badge-matiere"),
-  badgeTypeCircuit: document.getElementById("badge-type-circuit"),
   badgeMode: document.getElementById("badge-mode"),
   texteEnonce: document.getElementById("texte-enonce"),
+  inputEnonceProf: document.getElementById("input-enonce-prof"),
   listeComposants: document.getElementById("liste-composants"),
   infoPalette: document.getElementById("info-palette"),
 
   btnOutilSelect: document.getElementById("btn-outil-select"),
   btnOutilFil: document.getElementById("btn-outil-fil"),
-  btnOutilSonde: document.getElementById("btn-outil-sonde"),
   btnPivoter: document.getElementById("btn-pivoter"),
   btnSupprimer: document.getElementById("btn-supprimer"),
   btnAnnuler: document.getElementById("btn-annuler"),
@@ -59,10 +58,7 @@ const els = {
   selectTypeCircuit: document.getElementById("select-type-circuit"),
   listeAutorisesProf: document.getElementById("liste-autorises-prof"),
 
-  coordCurseur: document.getElementById("coord-curseur"),
-  modeActionEtat: document.getElementById("mode-action-etat"),
-  compteurElements: document.getElementById("compteur-elements"),
-
+  carteInspecteur: document.getElementById("carte-inspecteur"),
   inspecteurVide: document.getElementById("inspecteur-vide"),
   inspecteurComposant: document.getElementById("inspecteur-composant"),
   inspecteurFil: document.getElementById("inspecteur-fil"),
@@ -72,12 +68,11 @@ const els = {
   inputCompValeur: document.getElementById("input-comp-valeur"),
   infoRotation: document.getElementById("info-rotation"),
   btnInspecteurPivoter: document.getElementById("btn-inspecteur-pivoter"),
+  badgeVerrouille: document.getElementById("badge-verrouille"),
   infoFil: document.getElementById("info-fil"),
   btnSupprimerFil: document.getElementById("btn-supprimer-fil"),
 
-  contenuSonde: document.getElementById("contenu-sonde"),
-  etatElectriqueGlobal: document.getElementById("etat-electrique-global"),
-
+  carteResultats: document.getElementById("carte-resultats"),
   badgeScore: document.getElementById("badge-score"),
   contenuResultats: document.getElementById("contenu-resultats"),
   listeDiagnostics: document.getElementById("liste-diagnostics"),
@@ -95,6 +90,7 @@ const state = {
   historique: [],
   selection: null,
   analyse: null,
+  idsVerrouilles: new Set(),
 };
 
 function schemaActif() {
@@ -115,26 +111,16 @@ function afficherErreurFatale(message) {
   els.ecranErreur.classList.remove("cache");
 }
 
-function mettreAJourCompteur() {
-  const s = schemaActif();
-  els.compteurElements.textContent = `${s.composants.length} composant(s) · ${s.fils.length} fil(s)`;
-}
-
 function mettreAJourBoutonsOutils(actif) {
   els.btnOutilSelect.classList.toggle("actif", actif === "select");
   els.btnOutilFil.classList.toggle("actif", actif === "fil");
-  els.btnOutilSonde.classList.toggle("actif", actif === "sonde");
-
-  const libelles = {
-    select: "Outil : Sélection",
-    fil: "Outil : Fil (cliquer pour tracer, double-clic pour finir)",
-    sonde: "Outil : Sonde (cliquer un fil/broche ou un interrupteur)",
-    placer: "Outil : Placement (R pour pivoter, Échap pour annuler)",
-  };
-  els.modeActionEtat.textContent = libelles[actif] ?? "Outil : Sélection";
 
   for (const btn of els.listeComposants.querySelectorAll(".item-palette")) {
-    btn.classList.toggle("actif", btn.dataset.type === canvas.typeAPlacer);
+    const estActif = actif === "placer" && btn.dataset.type === canvas.typeAPlacer;
+    btn.classList.toggle("actif", estActif);
+    if (!estActif) {
+      btn.blur();
+    }
   }
 }
 
@@ -145,7 +131,8 @@ function mettreAJourInspecteur() {
   els.inspecteurFil.classList.add("cache");
 
   if (!sel) {
-    els.inspecteurVide.classList.remove("cache");
+    els.carteInspecteur.classList.add("cache");
+    els.btnSupprimer.disabled = true;
     return;
   }
 
@@ -153,84 +140,43 @@ function mettreAJourInspecteur() {
   if (sel.kind === "composant") {
     const comp = s.composants.find((c) => c.id === sel.id);
     if (!comp) {
-      els.inspecteurVide.classList.remove("cache");
+      els.carteInspecteur.classList.add("cache");
+      els.btnSupprimer.disabled = true;
       return;
     }
+    const verrouille = state.mode === "etudiant" && state.idsVerrouilles.has(comp.id);
+    els.carteInspecteur.classList.remove("cache");
     els.inspecteurComposant.classList.remove("cache");
     els.inputCompId.value = comp.id;
     els.inputCompType.value = CATALOGUE_COMPOSANTS[comp.type]?.libelle ?? comp.type;
     els.inputCompLabel.value = comp.label ?? "";
     els.inputCompValeur.value = comp.valeur ?? "";
     els.infoRotation.textContent = `Rotation : ${comp.rotation}°`;
+    els.badgeVerrouille.classList.toggle("cache", !verrouille);
+    els.btnSupprimer.disabled = verrouille;
     return;
   }
 
   if (sel.kind === "fil") {
     const fil = s.fils.find((f) => f.id === sel.id);
     if (!fil) {
-      els.inspecteurVide.classList.remove("cache");
+      els.carteInspecteur.classList.add("cache");
+      els.btnSupprimer.disabled = true;
       return;
     }
+    els.carteInspecteur.classList.remove("cache");
     els.inspecteurFil.classList.remove("cache");
     els.infoFil.textContent = `Fil ${fil.id} (${fil.points.length} sommets)`;
+    els.btnSupprimer.disabled = false;
   }
-}
-
-function mettreAJourEtatElectrique(analyse) {
-  state.analyse = analyse;
-  els.etatElectriqueGlobal.replaceChildren();
-
-  if (analyse.courtCircuitSource) {
-    const alerte = document.createElement("div");
-    alerte.className = "alerte-elec";
-    alerte.textContent = "Court-circuit direct détecté sur une source !";
-    els.etatElectriqueGlobal.appendChild(alerte);
-  }
-
-  if (analyse.ledsAllumees.size > 0) {
-    const info = document.createElement("div");
-    info.className = "info-elec";
-    info.textContent = `LED(s) alimentée(s) : ${Array.from(analyse.ledsAllumees).join(", ")}`;
-    els.etatElectriqueGlobal.appendChild(info);
-  }
-
-  if (analyse.brochesFlottantes.length > 0) {
-    const info = document.createElement("div");
-    info.className = "texte-secondaire";
-    info.textContent = `Broches non reliées : ${analyse.brochesFlottantes.length}`;
-    els.etatElectriqueGlobal.appendChild(info);
-  }
-}
-
-function afficherInfoSonde(nodeId) {
-  const analyse = state.analyse;
-  if (!analyse) return;
-  const noeud = analyse.noeudsParId.get(nodeId);
-  if (!noeud) return;
-
-  const potentiel = analyse.potentiels.get(nodeId) ?? "Potentiel intermédiaire / flottant";
-  const conns = noeud.connexions.map((c) => `${c.composantId}.${c.broche}`);
-
-  els.contenuSonde.replaceChildren();
-  const titre = document.createElement("div");
-  const strong = document.createElement("strong");
-  strong.textContent = `Nœud ${noeud.id} — ${potentiel}`;
-  titre.appendChild(strong);
-
-  const detail = document.createElement("div");
-  detail.className = "texte-secondaire";
-  detail.textContent =
-    conns.length > 0
-      ? `Broches reliées (${conns.length}) : ${conns.join(", ")}`
-      : "Fil isolé (aucune broche reliée).";
-
-  els.contenuSonde.append(titre, detail);
 }
 
 function construirePalette() {
   els.listeComposants.replaceChildren();
   const autorises =
-    state.mode === "prof" ? TYPES_COMPOSANTS : state.composantsAutorises;
+    state.mode === "prof"
+      ? TYPES_COMPOSANTS_MVP
+      : state.composantsAutorises.filter((t) => TYPES_COMPOSANTS_MVP.includes(t));
 
   for (const type of autorises) {
     const modele = CATALOGUE_COMPOSANTS[type];
@@ -264,7 +210,7 @@ function construireConfigProf() {
   els.selectTypeCircuit.value = state.typeCircuit;
   els.listeAutorisesProf.replaceChildren();
 
-  for (const type of TYPES_COMPOSANTS) {
+  for (const type of TYPES_COMPOSANTS_MVP) {
     const modele = CATALOGUE_COMPOSANTS[type];
     const label = document.createElement("label");
     label.className = "case-autorise";
@@ -302,6 +248,13 @@ function pivoterSelection() {
 function supprimerSelection() {
   const sel = state.selection;
   if (!sel) return;
+  if (
+    sel.kind === "composant" &&
+    state.mode === "etudiant" &&
+    state.idsVerrouilles.has(sel.id)
+  ) {
+    return;
+  }
   const s = schemaActif();
   sauvegarderHistorique();
   if (sel.kind === "composant") {
@@ -311,7 +264,6 @@ function supprimerSelection() {
   }
   canvas.setSelection(null);
   canvas.setSchema(s);
-  mettreAJourCompteur();
 }
 
 function annulerDerniereAction() {
@@ -325,10 +277,10 @@ function annulerDerniereAction() {
   els.btnAnnuler.disabled = state.historique.length === 0;
   canvas.setSelection(null);
   canvas.setSchema(precedent);
-  mettreAJourCompteur();
 }
 
 function afficherResultatCorrection(resultat) {
+  els.carteResultats.classList.remove("cache");
   els.badgeScore.classList.remove("cache", "badge-succes", "badge-echec");
   els.badgeScore.textContent = `${resultat.score} / 100`;
   els.badgeScore.classList.add(resultat.valide ? "badge-succes" : "badge-echec");
@@ -356,21 +308,12 @@ function afficherResultatCorrection(resultat) {
 }
 
 const canvas = new AtelierCanvas(document.getElementById("circuit-svg"), {
-  onCursorMove: (pt) => {
-    els.coordCurseur.textContent = `Grille : (${pt.x}, ${pt.y})`;
-  },
   onZoomChange: (zoom) => {
     els.indicateurZoom.textContent = `${Math.round(zoom * 100)}%`;
   },
   onSelectionChange: (sel) => {
     state.selection = sel;
     mettreAJourInspecteur();
-  },
-  onAnalyseChange: (analyse) => {
-    mettreAJourEtatElectrique(analyse);
-  },
-  onProbeNode: (nodeId) => {
-    afficherInfoSonde(nodeId);
   },
   onPlaceComponent: (type, x, y, rotation) => {
     const s = schemaActif();
@@ -390,7 +333,6 @@ const canvas = new AtelierCanvas(document.getElementById("circuit-svg"), {
     mettreAJourBoutonsOutils("select");
     canvas.setSelection({ kind: "composant", id });
     canvas.setSchema(s);
-    mettreAJourCompteur();
   },
   onAddWire: (points) => {
     const s = schemaActif();
@@ -398,13 +340,9 @@ const canvas = new AtelierCanvas(document.getElementById("circuit-svg"), {
     const id = genererIdFil(s.fils);
     s.fils.push({ id, points });
     canvas.setSchema(s);
-    mettreAJourCompteur();
   },
   onBeforeDragMutate: () => {
     sauvegarderHistorique();
-  },
-  onAfterMutate: () => {
-    mettreAJourCompteur();
   },
 });
 
@@ -416,10 +354,6 @@ els.btnOutilSelect.addEventListener("click", () => {
 els.btnOutilFil.addEventListener("click", () => {
   canvas.setOutil("fil");
   mettreAJourBoutonsOutils("fil");
-});
-els.btnOutilSonde.addEventListener("click", () => {
-  canvas.setOutil("sonde");
-  mettreAJourBoutonsOutils("sonde");
 });
 els.btnPivoter.addEventListener("click", () => {
   if (!canvas.pivoterApercuOuSelection()) pivoterSelection();
@@ -437,9 +371,9 @@ els.btnReinitialiser.addEventListener("click", () => {
   } else {
     state.schemaInitial = copie;
   }
+  els.carteResultats.classList.add("cache");
   canvas.setSelection(null);
   canvas.setSchema(copie);
-  mettreAJourCompteur();
 });
 
 els.btnZoomMoins.addEventListener("click", () => canvas.zoomer(0.85));
@@ -474,6 +408,7 @@ els.btnVerifier.addEventListener("click", async () => {
     const resultat = await verifierCircuit(state.token, schemaActif());
     afficherResultatCorrection(resultat);
   } catch (err) {
+    els.carteResultats.classList.remove("cache");
     els.contenuResultats.textContent = err.message;
   } finally {
     els.btnVerifier.disabled = false;
@@ -485,6 +420,7 @@ function basculerOngletProf(onglet) {
   state.ongletProf = onglet;
   state.historique = [];
   els.btnAnnuler.disabled = true;
+  els.carteResultats.classList.add("cache");
   els.btnModeInitial.classList.toggle("actif", onglet === "initial");
   els.btnModeSolution.classList.toggle("actif", onglet === "solution");
   els.texteBanniereProf.textContent =
@@ -493,15 +429,13 @@ function basculerOngletProf(onglet) {
       : "Édition du schéma INITIAL (fourni à l'étudiant)";
   canvas.setSelection(null);
   canvas.setSchema(schemaActif());
-  mettreAJourCompteur();
-  canvas.centrerVue();
+  requestAnimationFrame(() => canvas.centrerVue());
 }
 
 els.btnModeInitial.addEventListener("click", () => basculerOngletProf("initial"));
 els.btnModeSolution.addEventListener("click", () => basculerOngletProf("solution"));
 els.selectTypeCircuit.addEventListener("change", () => {
   state.typeCircuit = els.selectTypeCircuit.value;
-  els.badgeTypeCircuit.textContent = state.typeCircuit;
 });
 
 els.btnEnregistrerProf.addEventListener("click", async () => {
@@ -509,15 +443,20 @@ els.btnEnregistrerProf.addEventListener("click", async () => {
     els.statutSauvegarde.textContent = "Sélectionne au moins un composant autorisé.";
     return;
   }
+  const enonceSaisi = els.inputEnonceProf.value.trim();
   els.btnEnregistrerProf.disabled = true;
   els.statutSauvegarde.textContent = "Enregistrement...";
   try {
     await enregistrerSolution(state.token, {
       type_circuit: state.typeCircuit,
+      ...(enonceSaisi ? { enonce: enonceSaisi } : {}),
       schema_initial: state.schemaInitial,
       schema_solution: state.schemaSolution,
       composants_autorises: state.composantsAutorises,
     });
+    if (enonceSaisi) {
+      els.texteEnonce.textContent = enonceSaisi;
+    }
     state.schemaInitialReference = clonerSchema(state.schemaInitial);
     els.statutSauvegarde.textContent = "Enregistré dans la base !";
     setTimeout(() => {
@@ -549,10 +488,6 @@ window.addEventListener("keydown", (e) => {
     case "w":
       canvas.setOutil("fil");
       mettreAJourBoutonsOutils("fil");
-      break;
-    case "p":
-      canvas.setOutil("sonde");
-      mettreAJourBoutonsOutils("sonde");
       break;
     case "r":
       if (!canvas.pivoterApercuOuSelection()) pivoterSelection();
@@ -587,7 +522,7 @@ async function initialiser() {
     state.typeCircuit = data.type_circuit;
     state.composantsAutorises = Array.isArray(data.composants_autorises)
       ? data.composants_autorises
-      : [...TYPES_COMPOSANTS];
+      : [...TYPES_COMPOSANTS_MVP];
 
     state.schemaInitialReference = clonerSchema(data.schema_initial);
     state.schemaInitial = clonerSchema(data.schema_initial);
@@ -597,7 +532,6 @@ async function initialiser() {
 
     els.titreExercice.textContent = data.exercice?.titre ?? "Atelier Électronique";
     els.badgeMatiere.textContent = data.exercice?.matiere ?? "Électronique";
-    els.badgeTypeCircuit.textContent = state.typeCircuit;
     els.texteEnonce.textContent = data.exercice?.enonce ?? "";
 
     if (state.mode === "prof") {
@@ -607,18 +541,23 @@ async function initialiser() {
       els.controlesProfTop.classList.remove("cache");
       els.banniereProf.classList.remove("cache");
       els.carteProf.classList.remove("cache");
+      els.texteEnonce.classList.add("cache");
+      els.inputEnonceProf.classList.remove("cache");
+      els.inputEnonceProf.value = data.exercice?.enonce ?? "";
       els.btnVerifier.textContent = "Tester la correction";
       els.infoPalette.textContent = "Palette complète";
       construireConfigProf();
     } else {
       els.badgeMode.textContent = "Mode Étudiant";
+      state.idsVerrouilles = new Set(state.schemaInitialReference.composants.map((c) => c.id));
+      canvas.setIdsVerrouilles(state.idsVerrouilles);
     }
 
     construirePalette();
     els.btnAnnuler.disabled = true;
+    els.btnSupprimer.disabled = true;
     canvas.setSchema(schemaActif());
-    mettreAJourCompteur();
-    canvas.centrerVue();
+    requestAnimationFrame(() => canvas.centrerVue());
   } catch (err) {
     afficherErreurFatale(err.message || "Impossible de charger le schéma.");
   }

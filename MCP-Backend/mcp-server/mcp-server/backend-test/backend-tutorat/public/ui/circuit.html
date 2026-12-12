@@ -26,7 +26,6 @@
             <h1 id="titre-exercice">Atelier Électronique</h1>
             <div class="meta-badges">
               <span id="badge-matiere" class="badge badge-neutre">—</span>
-              <span id="badge-type-circuit" class="badge badge-neutre">—</span>
               <span id="badge-mode" class="badge badge-etudiant">Chargement...</span>
             </div>
           </div>
@@ -40,10 +39,6 @@
           <button type="button" id="btn-outil-fil" class="btn-outil" title="Tracer un fil (W)">
             <span>Fil</span>
             <kbd>W</kbd>
-          </button>
-          <button type="button" id="btn-outil-sonde" class="btn-outil" title="Sonde multimètre / Continuité (P)">
-            <span>Sonde</span>
-            <kbd>P</kbd>
           </button>
 
           <span class="separateur-v"></span>
@@ -94,19 +89,6 @@
             <span id="info-palette" class="sous-titre">Cliquer pour placer</span>
           </div>
           <div id="liste-composants" class="liste-composants"></div>
-
-          <div class="aide-raccourcis">
-            <h3>Raccourcis</h3>
-            <ul>
-              <li><kbd>V</kbd> Sélectionner / déplacer</li>
-              <li><kbd>W</kbd> Tracer un fil</li>
-              <li><kbd>P</kbd> Sonde multimètre</li>
-              <li><kbd>R</kbd> Pivoter à 90°</li>
-              <li><kbd>Suppr</kbd> Supprimer l'élément</li>
-              <li><kbd>Ctrl+Z</kbd> Annuler</li>
-              <li><kbd>Échap</kbd> Annuler l'action</li>
-            </ul>
-          </div>
         </aside>
 
         <!-- Zone de dessin SVG -->
@@ -145,12 +127,6 @@
               </g>
             </svg>
           </div>
-
-          <footer class="barre-etat">
-            <span id="coord-curseur">Grille : (0, 0)</span>
-            <span id="mode-action-etat">Outil : Sélection</span>
-            <span id="compteur-elements">0 composants · 0 fils</span>
-          </footer>
         </section>
 
         <!-- Panneau droit : énoncé, inspecteur, sonde, résultats -->
@@ -158,9 +134,16 @@
           <section class="carte">
             <h2>Énoncé</h2>
             <p id="texte-enonce" class="texte-enonce">Chargement de l'exercice...</p>
+            <textarea
+              id="input-enonce-prof"
+              class="input-enonce-prof cache"
+              rows="4"
+              maxlength="2000"
+              placeholder="Énoncé de l'exercice..."
+            ></textarea>
           </section>
 
-          <section id="carte-inspecteur" class="carte">
+          <section id="carte-inspecteur" class="carte cache">
             <h2>Propriétés</h2>
             <div id="inspecteur-vide" class="texte-secondaire">
               Sélectionne un composant ou un fil sur la grille pour modifier ses propriétés.
@@ -186,6 +169,9 @@
                 <span id="info-rotation" class="texte-secondaire">Rotation : 0°</span>
                 <button type="button" id="btn-inspecteur-pivoter" class="btn-petit">Pivoter 90°</button>
               </div>
+              <div id="badge-verrouille" class="badge-verrouille cache">
+                Composant initial (suppression verrouillée)
+              </div>
             </div>
             <div id="inspecteur-fil" class="inspecteur-form cache">
               <p id="info-fil" class="texte-secondaire"></p>
@@ -200,11 +186,9 @@
             <div class="champ">
               <label for="select-type-circuit">Type de circuit</label>
               <select id="select-type-circuit">
+                <option value="pont_diviseur">Pont diviseur</option>
                 <option value="filtre_rc">Filtre RC</option>
                 <option value="redressement">Redressement</option>
-                <option value="commutation_transistor">Commutation transistor</option>
-                <option value="pont_diviseur">Pont diviseur</option>
-                <option value="circuit_rl">Circuit RL</option>
                 <option value="libre">Autre / Libre</option>
               </select>
             </div>
@@ -214,15 +198,7 @@
             </div>
           </section>
 
-          <section id="carte-sonde" class="carte">
-            <h2>Sonde &amp; Aperçu électrique</h2>
-            <div id="contenu-sonde" class="texte-secondaire">
-              Active l'outil <strong>Sonde (P)</strong> et clique sur un fil ou une broche pour inspecter le nœud équipotentiel.
-            </div>
-            <div id="etat-electrique-global" class="etat-electrique"></div>
-          </section>
-
-          <section id="carte-resultats" class="carte">
+          <section id="carte-resultats" class="carte cache">
             <div class="entete-resultats">
               <h2>Correction</h2>
               <span id="badge-score" class="badge badge-neutre cache">—</span>

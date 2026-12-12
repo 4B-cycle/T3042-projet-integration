@@ -133,39 +133,59 @@ export function analyserCircuitLocal(schema, etatsInterrupteurs = new Map()) {
   }
 
   // Vraies jonctions fil-sur-fil en T (jamais sur un simple croisement +)
-  const jonctionsMap = new Map();
   for (const seg of segmentsFils) {
     for (const s of sommets) {
       if (s.kind === "fil" && s.filId === seg.filId) continue;
       if (pointSurSegment(s.pos, seg.a, seg.b)) {
         uf.union(seg.indexA, s.index);
-        const estExtremiteSeg =
-          (s.pos.x === seg.a.x && s.pos.y === seg.a.y) ||
-          (s.pos.x === seg.b.x && s.pos.y === seg.b.y);
-        if (!estExtremiteSeg) {
-          jonctionsMap.set(clePoint(s.pos), { x: s.pos.x, y: s.pos.y });
-        }
       }
     }
   }
 
-  // Ajouter aussi les points où >= 3 segments de fils différents se rejoignent
-  const comptesExtremitesFils = new Map();
-  for (const fil of schema.fils) {
-    const vus = new Set();
-    for (const pt of fil.points) {
-      const k = clePoint(pt);
-      if (vus.has(k)) continue;
-      vus.add(k);
-      comptesExtremitesFils.set(k, {
-        pos: pt,
-        count: (comptesExtremitesFils.get(k)?.count ?? 0) + 1,
-      });
+  // Points de jonction visuelle : uniquement là où le degré visuel (broches + demi-segments) >= 3
+  const candidatsPoints = new Map();
+  for (const s of sommets) {
+    const k = clePoint(s.pos);
+    if (!candidatsPoints.has(k)) {
+      candidatsPoints.set(k, { x: s.pos.x, y: s.pos.y });
     }
   }
-  for (const [k, info] of comptesExtremitesFils) {
-    if (info.count >= 3) {
-      jonctionsMap.set(k, { x: info.pos.x, y: info.pos.y });
+
+  const jonctions = [];
+  for (const pt of candidatsPoints.values()) {
+    let degre = 0;
+    for (const sb of sommetsBroches) {
+      if (Math.abs(sb.pos.x - pt.x) <= EPSILON && Math.abs(sb.pos.y - pt.y) <= EPSILON) {
+        degre += 1;
+      }
+    }
+    for (const seg of segmentsFils) {
+      if (Math.abs(seg.a.x - seg.b.x) <= EPSILON && Math.abs(seg.a.y - seg.b.y) <= EPSILON) {
+        continue;
+      }
+      const estA = Math.abs(pt.x - seg.a.x) <= EPSILON && Math.abs(pt.y - seg.a.y) <= EPSILON;
+      const estB = Math.abs(pt.x - seg.b.x) <= EPSILON && Math.abs(pt.y - seg.b.y) <= EPSILON;
+      if (estA || estB) {
+        degre += 1;
+      } else if (pointSurSegment(pt, seg.a, seg.b)) {
+        degre += 2;
+      }
+    }
+    if (degre >= 3) {
+      jonctions.push(pt);
+    }
+  }
+
+  // Taille de chaque composante Union-Find pour distinguer les broches connectées des broches libres
+  const tailleRacine = new Map();
+  for (let i = 0; i < sommets.length; i++) {
+    const r = uf.find(i);
+    tailleRacine.set(r, (tailleRacine.get(r) ?? 0) + 1);
+  }
+  const brochesConnectees = new Set();
+  for (const sb of sommetsBroches) {
+    if ((tailleRacine.get(uf.find(sb.index)) ?? 0) >= 2) {
+      brochesConnectees.add(cleBroche(sb.connexion.composantId, sb.connexion.broche));
     }
   }
 
@@ -292,7 +312,8 @@ export function analyserCircuitLocal(schema, etatsInterrupteurs = new Map()) {
     noeudsParId,
     brocheVersNoeud,
     filVersNoeud,
-    jonctions: Array.from(jonctionsMap.values()),
+    brochesConnectees,
+    jonctions,
     potentiels,
     courtCircuitSource,
     ledsAllumees,

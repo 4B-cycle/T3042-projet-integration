@@ -1,6 +1,7 @@
 import {
   CATALOGUE_COMPOSANTS,
   GRID_SIZE,
+  calculerPlacementTextes,
   creerElementSvgSymbole,
   obtenirBrochesAbsolues,
   svgEl,
@@ -29,6 +30,7 @@ export class AtelierCanvas {
     this.selection = null; // { kind: "composant" | "fil", id: string }
     this.noeudSondeId = null;
     this.diagHighlightIds = new Set();
+    this.idsVerrouilles = new Set();
 
     this.pointsFilEnCours = [];
     this.curseurGrille = { x: 0, y: 0 };
@@ -56,13 +58,9 @@ export class AtelierCanvas {
     if (outil !== "fil") {
       this.pointsFilEnCours = [];
     }
-    if (outil !== "placer") {
-      this.typeAPlacer = null;
-    }
+    this.typeAPlacer = null;
     this.svg.classList.remove("outil-fil", "outil-placer", "outil-sonde");
     if (outil === "fil") this.svg.classList.add("outil-fil");
-    if (outil === "sonde") this.svg.classList.add("outil-sonde");
-    if (this.typeAPlacer) this.svg.classList.add("outil-placer");
     this.renderApercu();
   }
 
@@ -87,6 +85,11 @@ export class AtelierCanvas {
 
   setDiagnosticsHighlight(ids = []) {
     this.diagHighlightIds = new Set(ids);
+    this.render();
+  }
+
+  setIdsVerrouilles(ids = []) {
+    this.idsVerrouilles = new Set(ids);
     this.render();
   }
 
@@ -116,10 +119,12 @@ export class AtelierCanvas {
 
   centrerVue() {
     const rect = this.svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
     if (this.schema.composants.length === 0 && this.schema.fils.length === 0) {
-      this.zoom = 1;
-      this.panX = Math.round(rect.width / 2 - 4 * GRID_SIZE);
-      this.panY = Math.round(rect.height / 2 - 3 * GRID_SIZE);
+      this.zoom = 1.4;
+      this.panX = Math.round(rect.width / 2 - 4 * GRID_SIZE * this.zoom);
+      this.panY = Math.round(rect.height / 2 - 3 * GRID_SIZE * this.zoom);
       this._appliquerViewport();
       this.callbacks.onZoomChange?.(this.zoom);
       return;
@@ -131,25 +136,30 @@ export class AtelierCanvas {
     let maxY = -Infinity;
 
     for (const c of this.schema.composants) {
-      minX = Math.min(minX, c.x - 1.5);
-      maxX = Math.max(maxX, c.x + 1.5);
-      minY = Math.min(minY, c.y - 1.5);
-      maxY = Math.max(maxY, c.y + 1.5);
+      minX = Math.min(minX, c.x - 1.8);
+      maxX = Math.max(maxX, c.x + 1.8);
+      minY = Math.min(minY, c.y - 1.8);
+      maxY = Math.max(maxY, c.y + 1.8);
     }
     for (const f of this.schema.fils) {
       for (const p of f.points) {
-        minX = Math.min(minX, p.x);
-        maxX = Math.max(maxX, p.x);
-        minY = Math.min(minY, p.y);
-        maxY = Math.max(maxY, p.y);
+        minX = Math.min(minX, p.x - 0.8);
+        maxX = Math.max(maxX, p.x + 0.8);
+        minY = Math.min(minY, p.y - 0.8);
+        maxY = Math.max(maxY, p.y + 0.8);
       }
     }
 
+    const bboxW = Math.max(GRID_SIZE * 4, (maxX - minX) * GRID_SIZE);
+    const bboxH = Math.max(GRID_SIZE * 4, (maxY - minY) * GRID_SIZE);
+    const zoomBrut = Math.min((rect.width - 100) / bboxW, (rect.height - 100) / bboxH);
+    const zoomMin = rect.width < 700 ? 0.7 : 1.0;
+    this.zoom = Number(Math.min(2.2, Math.max(zoomMin, zoomBrut)).toFixed(2));
+
     const cx = ((minX + maxX) / 2) * GRID_SIZE;
     const cy = ((minY + maxY) / 2) * GRID_SIZE;
-    this.zoom = 1;
-    this.panX = Math.round(rect.width / 2 - cx);
-    this.panY = Math.round(rect.height / 2 - cy);
+    this.panX = Math.round(rect.width / 2 - cx * this.zoom);
+    this.panY = Math.round(rect.height / 2 - cy * this.zoom);
     this._appliquerViewport();
     this.callbacks.onZoomChange?.(this.zoom);
   }
@@ -437,7 +447,7 @@ export class AtelierCanvas {
         svgEl("circle", {
           cx: j.x * GRID_SIZE,
           cy: j.y * GRID_SIZE,
-          r: 4.2,
+          r: 3.5,
           class: "jonction-point",
         }),
       );
@@ -501,6 +511,7 @@ export class AtelierCanvas {
         const lx = (b.position.x - comp.x) * GRID_SIZE;
         const ly = (b.position.y - comp.y) * GRID_SIZE;
         const cle = cleBroche(comp.id, b.nom);
+        const estConnectee = this.analyse.brochesConnectees.has(cle);
         const estSonde =
           this.noeudSondeId !== null && this.analyse.brocheVersNoeud[cle] === this.noeudSondeId;
 
@@ -508,8 +519,8 @@ export class AtelierCanvas {
           svgEl("circle", {
             cx: lx,
             cy: ly,
-            r: 4,
-            class: `broche-cercle${estSonde ? " surbrillance-sonde" : ""}`,
+            r: 3.5,
+            class: `broche-cercle ${estConnectee ? "connectee" : "libre"}${estSonde ? " surbrillance-sonde" : ""}`,
             "data-broche-cle": cle,
           }),
         );
@@ -531,12 +542,13 @@ export class AtelierCanvas {
         }
       }
 
-      // Label et valeur toujours droits (non pivotés)
+      // Label et valeur placés intelligemment (toujours droits, sans chevauchement)
+      const placement = calculerPlacementTextes(comp);
       const etiquette = comp.label || comp.id;
       const lbl = svgEl("text", {
-        x: 0,
-        y: -24,
-        "text-anchor": "middle",
+        x: placement.label.x,
+        y: placement.label.y,
+        "text-anchor": placement.label.anchor,
         class: "label-composant",
       });
       lbl.textContent = etiquette;
@@ -544,13 +556,24 @@ export class AtelierCanvas {
 
       if (comp.valeur) {
         const val = svgEl("text", {
-          x: 0,
-          y: 34,
-          "text-anchor": "middle",
+          x: placement.valeur.x,
+          y: placement.valeur.y,
+          "text-anchor": placement.valeur.anchor,
           class: "valeur-composant",
         });
         val.textContent = comp.valeur;
         g.appendChild(val);
+      }
+
+      if (this.idsVerrouilles.has(comp.id)) {
+        g.appendChild(
+          svgEl("circle", {
+            cx: 26,
+            cy: -26,
+            r: 3.2,
+            class: "indicateur-verrou",
+          }),
+        );
       }
 
       this.coucheComposants.appendChild(g);
