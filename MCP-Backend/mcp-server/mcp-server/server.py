@@ -967,7 +967,10 @@ async def voir_dashboard(ctx: Context) -> str:
     if isinstance(lien, str):  # erreur : on la transmet telle quelle
         return f"Le dashboard n'est pas disponible pour le moment : {lien}"
     minutes = lien["valable_secondes"] // 60
-    return f"[Ouvrir mon dashboard de progression]({lien['url']}) (lien valable {minutes} minutes)"
+    return (
+        f"[Ouvrir mon dashboard de progression]({lien['url']}) (lien valable {minutes} minutes). "
+        "Recopie ce lien exactement tel quel dans ta réponse : c'est le seul lien valable."
+    )
 
 
 # --- Outils : atelier électronique -------------------------------------------
@@ -1018,6 +1021,22 @@ async def ouvrir_atelier_electronique(id_exercice: int, ctx: Context) -> str:
         return SANS_IDENTITE
     if id_exercice <= 0:
         return "Numéro d'exercice invalide : utilise un entier positif (visible avec lister_exercices_electronique)."
+
+    # Le modèle demande parfois « l'exercice 1 » (sa position dans la liste) au lieu de son
+    # vrai numéro (ex. 133). On vérifie le numéro dans la liste et, si c'est une position, on la traduit.
+    circuits = await appeler_backend("GET", "/circuits", identite=identite)
+    if isinstance(circuits, list) and circuits:
+        numeros = [c["exercice_id"] for c in circuits]
+        if id_exercice not in numeros:
+            if id_exercice <= len(numeros):
+                id_exercice = numeros[id_exercice - 1]
+            else:
+                return (
+                    f"L'exercice n°{id_exercice} n'existe pas. Numéros valables : "
+                    + ", ".join(str(n) for n in numeros)
+                    + ". Rappelle cet outil avec l'un d'eux. N'invente pas de lien."
+                )
+
     lien = await appeler_backend(
         "POST", f"/etudiants/{identite.id}/circuits/{id_exercice}/lien", identite=identite
     )
@@ -1032,7 +1051,8 @@ async def ouvrir_atelier_electronique(id_exercice: int, ctx: Context) -> str:
     minutes = max(1, secondes // 60)
     return (
         f"[Ouvrir l'atelier électronique (exercice n°{id_exercice})]({lien['url']}) "
-        f"(lien valable {minutes} minutes)"
+        f"(lien valable {minutes} minutes). "
+        "Recopie ce lien exactement tel quel dans ta réponse : c'est le seul lien valable."
     )
 
 
