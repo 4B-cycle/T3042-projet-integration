@@ -6,3 +6,10 @@ node_modules/
 dist/
 build/
 /src/generated/
+# Configuration confidentielle du déploiement
+.env.*
+!.env.example
+*.pem
+*.key
+backups/
+config-*.json
