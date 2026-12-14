@@ -13,12 +13,20 @@ export const prismaMock = {
     deleteMany: vi.fn(),
   },
   agenda: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
-  exercice: { findMany: vi.fn(), findUnique: vi.fn() },
+  exercice: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   resultat: { create: vi.fn(), findMany: vi.fn() },
   difficulte: { findMany: vi.fn(), upsert: vi.fn() },
   cours: { findMany: vi.fn() },
   examen: { findMany: vi.fn(), findUnique: vi.fn() },
   matiere: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+  schemaCircuit: {
+    findMany: vi.fn(),
+    findUnique: vi.fn(),
+    upsert: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
 };
 
 /** Remet tous les espions à zéro (à appeler dans beforeEach). */

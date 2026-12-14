@@ -1,3 +1,6 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fastifyStatic from "@fastify/static";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify from "fastify";
@@ -11,6 +14,7 @@ import { tutoratRoutes } from "./routes/tutorat.js";
 import { examensRoutes } from "./routes/examens.js";
 import { resultatsRoutes } from "./routes/resultats.js";
 import { dashboardPageRoute, dashboardRoutes } from "./routes/dashboard.js";
+import { circuitsPublicRoutes, circuitsRoutes } from "./routes/circuits.js";
 
 /** Construit l'application (séparée de server.ts pour pouvoir la tester sans ouvrir de port). */
 export async function buildApp() {
@@ -50,6 +54,15 @@ export async function buildApp() {
   // Page du dashboard, publique MAIS accessible seulement avec un lien signé et temporaire
   // (fabriqué par POST /etudiants/{id}/dashboard/lien) : voir routes/dashboard.ts.
   await app.register(dashboardPageRoute);
+  await app.register(circuitsPublicRoutes);
+
+  // Interface statique de l'atelier électronique (HTML/CSS/JS natifs) sur /ui/
+  const dossierUi = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public/ui");
+  await app.register(fastifyStatic, {
+    root: dossierUi,
+    prefix: "/ui/",
+    decorateReply: false,
+  });
 
   // Tout ce qui est enregistré dans ce bloc passe d'abord par verifierToken : il identifie l'appelant
   // (étudiant ou service) et refuse (403) l'accès aux données d'un autre étudiant.
@@ -61,6 +74,7 @@ export async function buildApp() {
     await protege.register(examensRoutes);
     await protege.register(resultatsRoutes);
     await protege.register(dashboardRoutes);
+    await protege.register(circuitsRoutes);
   });
 
   return app;
