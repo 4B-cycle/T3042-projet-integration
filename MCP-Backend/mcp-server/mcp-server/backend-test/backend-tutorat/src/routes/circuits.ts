@@ -329,6 +329,13 @@ export async function circuitsPublicRoutes(app: FastifyInstance) {
       },
     });
 
+    if (corps.enonce !== undefined) {
+      await prisma.exercice.update({
+        where: { id: claims.exerciceId },
+        data: { enonce: corps.enonce },
+      });
+    }
+
     return reply.code(200).send({ ok: true });
   });
 }

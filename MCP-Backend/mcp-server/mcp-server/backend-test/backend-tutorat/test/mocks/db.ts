@@ -13,7 +13,7 @@ export const prismaMock = {
     deleteMany: vi.fn(),
   },
   agenda: { findUnique: vi.fn(), findMany: vi.fn(), upsert: vi.fn() },
-  exercice: { findMany: vi.fn(), findUnique: vi.fn() },
+  exercice: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   resultat: { create: vi.fn(), findMany: vi.fn() },
   difficulte: { findMany: vi.fn(), upsert: vi.fn() },
   cours: { findMany: vi.fn() },

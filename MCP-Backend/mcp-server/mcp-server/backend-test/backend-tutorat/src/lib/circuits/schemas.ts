@@ -29,6 +29,7 @@ export const verifierCircuitBody = z.object({
 
 export const modifierSolutionBody = z.object({
   type_circuit: z.string().trim().min(1).max(100).optional(),
+  enonce: z.string().trim().min(1).max(2000).optional(),
   schema_initial: schemaCircuitDataSchema,
   schema_solution: schemaCircuitDataSchema,
   composants_autorises: z.array(typeComposantSchema).min(1),

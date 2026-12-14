@@ -24,6 +24,6 @@ describe("documentation Swagger", () => {
       for (const m of methodes) if (chemin?.[m]) total++;
     }
     // Si tu ajoutes une route, mets à jour openapi.ts ET ce nombre.
-    expect(total).toBe(19);
+    expect(total).toBe(26);
   });
 });

@@ -396,6 +396,7 @@ describe("routes de l'atelier électronique", () => {
     it("met à jour le schéma en base avec un token prof (200)", async () => {
       prismaMock.schemaCircuit.findUnique.mockResolvedValue({ id: 1 });
       prismaMock.schemaCircuit.update.mockResolvedValue(CIRCUIT_EN_BASE);
+      prismaMock.exercice.update.mockResolvedValue({ id: 10 });
 
       const tokenProf = creerJetonAtelier({ mode: "prof", exerciceId: 10 }, SECRET_JWT);
       const r = await app.inject({
@@ -404,6 +405,7 @@ describe("routes de l'atelier électronique", () => {
         headers: { "x-atelier-token": tokenProf },
         payload: {
           type_circuit: "redressement",
+          enonce: "Nouvel énoncé pédagogique",
           schema_initial: SCHEMA_INITIAL,
           schema_solution: SCHEMA_SOLUTION,
           composants_autorises: ["source_ac", "diode", "resistor", "gnd"],
@@ -412,6 +414,10 @@ describe("routes de l'atelier électronique", () => {
       expect(r.statusCode).toBe(200);
       expect(r.json()).toEqual({ ok: true });
       expect(prismaMock.schemaCircuit.update).toHaveBeenCalledTimes(1);
+      expect(prismaMock.exercice.update).toHaveBeenCalledWith({
+        where: { id: 10 },
+        data: { enonce: "Nouvel énoncé pédagogique" },
+      });
     });
   });
 

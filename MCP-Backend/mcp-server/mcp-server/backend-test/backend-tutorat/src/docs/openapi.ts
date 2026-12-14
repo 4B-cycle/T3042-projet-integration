@@ -71,6 +71,10 @@ export const openapiDocument: OpenAPIV3.Document = {
       name: "Progression",
       description: "Résultats d'exercices et bilan, privés à chaque étudiant",
     },
+    {
+      name: "Circuits",
+      description: "Atelier de schémas électroniques (ELO1)",
+    },
   ],
   // Les DEUX éléments dans le même objet = les deux sont exigés (jeton ET JWT d'identité).
   security: [{ bearerAuth: [], openWebUiJwt: [] }],
@@ -535,6 +539,190 @@ export const openapiDocument: OpenAPIV3.Document = {
         },
       },
     },
+
+    // ----- Circuits -----
+    "/circuits": {
+      get: {
+        tags: ["Circuits"],
+        summary: "Lister les exercices de circuits",
+        description: "Accessible avec le jeton étudiant ou le jeton service.",
+        security: [{ bearerAuth: [], openWebUiJwt: [] }, { serviceAuth: [] }],
+        responses: {
+          "200": {
+            description: "Liste des exercices de circuits",
+            content: {
+              "application/json": {
+                schema: { type: "array", items: ref("CircuitResume") },
+              },
+            },
+          },
+          "401": repRef("NonAutorise"),
+        },
+      },
+    },
+    "/circuits/{idExercice}": {
+      parameters: [paramRef("ExerciceId")],
+      put: {
+        tags: ["Circuits"],
+        summary: "Créer ou mettre à jour un schéma de circuit",
+        description:
+          "Réservée au jeton service (`BACKEND_SERVICE_TOKEN`). Un étudiant reçoit 403.",
+        security: [{ serviceAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: ref("SchemaCircuitEcriture") },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Schéma créé ou mis à jour",
+            content: {
+              "application/json": { schema: ref("SchemaCircuitDetail") },
+            },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
+    "/etudiants/{id}/circuits/{idExercice}/lien": {
+      parameters: [paramRef("EtudiantId"), paramRef("ExerciceId")],
+      post: {
+        tags: ["Circuits"],
+        summary: "Fabriquer le lien d'atelier pour un étudiant",
+        description:
+          "Renvoie une URL signée (mode étudiant) valable 30 minutes.",
+        responses: {
+          "200": {
+            description: "Lien créé",
+            content: { "application/json": { schema: ref("LienAtelier") } },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
+    "/circuits/{idExercice}/lien-prof": {
+      parameters: [paramRef("ExerciceId")],
+      post: {
+        tags: ["Circuits"],
+        summary: "Fabriquer le lien d'atelier en mode professeur",
+        description:
+          "Renvoie une URL signée (mode prof) valable 30 minutes. Réservée au jeton service.",
+        security: [{ serviceAuth: [] }],
+        responses: {
+          "200": {
+            description: "Lien créé",
+            content: { "application/json": { schema: ref("LienAtelier") } },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
+    "/atelier/circuit": {
+      get: {
+        tags: ["Circuits"],
+        summary: "Charger les données d'un atelier de circuit",
+        description:
+          "Route publique protégée par le jeton d'atelier (`?token=` ou en-tête `x-atelier-token`). " +
+          "`schema_solution` n'est inclus qu'en mode `prof`.",
+        security: [],
+        parameters: [
+          paramRef("AtelierTokenQuery"),
+          paramRef("AtelierTokenHeader"),
+        ],
+        responses: {
+          "200": {
+            description: "Données de l'exercice et du schéma",
+            content: { "application/json": { schema: ref("AtelierCircuit") } },
+          },
+          "401": repRef("NonAutorise"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
+    "/atelier/circuit/verifier": {
+      post: {
+        tags: ["Circuits"],
+        summary: "Vérifier un schéma de circuit",
+        description:
+          "Route publique protégée par le jeton d'atelier. Compare la topologie à la solution " +
+          "et enregistre le résultat si le jeton est en mode `etudiant`.",
+        security: [],
+        parameters: [
+          paramRef("AtelierTokenQuery"),
+          paramRef("AtelierTokenHeader"),
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["schema"],
+                properties: { schema: ref("SchemaCircuitData") },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Résultat de la vérification topologique",
+            content: {
+              "application/json": { schema: ref("ResultatVerificationCircuit") },
+            },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
+    "/atelier/circuit/solution": {
+      put: {
+        tags: ["Circuits"],
+        summary: "Enregistrer la solution d'un circuit (mode professeur)",
+        description:
+          "Route publique protégée par un jeton d'atelier en mode `prof` (403 en mode `etudiant`).",
+        security: [],
+        parameters: [
+          paramRef("AtelierTokenQuery"),
+          paramRef("AtelierTokenHeader"),
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: ref("SolutionModification") },
+          },
+        },
+        responses: {
+          "200": {
+            description: "Solution mise à jour",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["ok"],
+                  properties: { ok: { type: "boolean", example: true } },
+                },
+              },
+            },
+          },
+          "400": repRef("Invalide"),
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "404": repRef("Introuvable"),
+        },
+      },
+    },
   },
 
   components: {
@@ -583,6 +771,29 @@ export const openapiDocument: OpenAPIV3.Document = {
         description: "Identifiant du rappel",
         schema: { type: "integer", minimum: 1 },
         example: 12,
+      },
+      ExerciceId: {
+        name: "idExercice",
+        in: "path",
+        required: true,
+        description: "Identifiant de l'exercice",
+        schema: { type: "integer", minimum: 1 },
+        example: 51,
+      },
+      AtelierTokenQuery: {
+        name: "token",
+        in: "query",
+        required: false,
+        description:
+          "Jeton signé d'atelier (valable 30 minutes), alternatif à l'en-tête `x-atelier-token`",
+        schema: { type: "string", minLength: 1, maxLength: 2000 },
+      },
+      AtelierTokenHeader: {
+        name: "x-atelier-token",
+        in: "header",
+        required: false,
+        description: "Jeton signé d'atelier, alternatif au paramètre `token`",
+        schema: { type: "string", minLength: 1, maxLength: 2000 },
       },
     },
 
@@ -1049,6 +1260,213 @@ export const openapiDocument: OpenAPIV3.Document = {
             description:
               "PDF et pages d'où vient la notion (null si saisie à la main)",
             example: "Electronique 1 Cours v2.6.pdf, p. 37-39",
+          },
+        },
+      },
+
+      TypeComposant: {
+        type: "string",
+        enum: [
+          "source_dc",
+          "source_ac",
+          "gnd",
+          "resistor",
+          "capacitor",
+          "inductor",
+          "diode",
+          "led",
+          "transistor_npn",
+          "transistor_pnp",
+          "switch",
+          "probe",
+        ],
+      },
+      SchemaCircuitData: {
+        type: "object",
+        required: ["composants", "fils"],
+        properties: {
+          composants: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["id", "type", "x", "y", "rotation"],
+              properties: {
+                id: { type: "string", example: "R1" },
+                type: ref("TypeComposant"),
+                x: { type: "number", example: 6 },
+                y: { type: "number", example: 4 },
+                rotation: { type: "integer", enum: [0, 90, 180, 270] },
+                valeur: { type: "string", example: "10k" },
+                label: { type: "string", example: "R1" },
+              },
+            },
+          },
+          fils: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["id", "points"],
+              properties: {
+                id: { type: "string", example: "w1" },
+                points: {
+                  type: "array",
+                  minItems: 2,
+                  items: {
+                    type: "object",
+                    required: ["x", "y"],
+                    properties: {
+                      x: { type: "number" },
+                      y: { type: "number" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      CircuitResume: {
+        type: "object",
+        required: ["id", "exercice_id", "titre", "matiere", "type_circuit"],
+        properties: {
+          id: { type: "integer", example: 1 },
+          exercice_id: { type: "integer", example: 51 },
+          titre: { type: "string", example: "Filtre passe-bas RC" },
+          matiere: { type: "string", example: "Électronique" },
+          type_circuit: { type: "string", example: "filtre_rc" },
+        },
+      },
+      SchemaCircuitEcriture: {
+        type: "object",
+        required: [
+          "type_circuit",
+          "schema_initial",
+          "schema_solution",
+          "composants_autorises",
+        ],
+        properties: {
+          type_circuit: {
+            type: "string",
+            minLength: 1,
+            maxLength: 100,
+            example: "filtre_rc",
+          },
+          schema_initial: ref("SchemaCircuitData"),
+          schema_solution: ref("SchemaCircuitData"),
+          composants_autorises: {
+            type: "array",
+            minItems: 1,
+            items: ref("TypeComposant"),
+          },
+        },
+      },
+      SchemaCircuitDetail: {
+        type: "object",
+        required: [
+          "id",
+          "exercice_id",
+          "type_circuit",
+          "schema_initial",
+          "schema_solution",
+          "composants_autorises",
+        ],
+        properties: {
+          id: { type: "integer", example: 1 },
+          exercice_id: { type: "integer", example: 51 },
+          type_circuit: { type: "string", example: "filtre_rc" },
+          schema_initial: ref("SchemaCircuitData"),
+          schema_solution: ref("SchemaCircuitData"),
+          composants_autorises: {
+            type: "array",
+            items: ref("TypeComposant"),
+          },
+        },
+      },
+      LienAtelier: {
+        type: "object",
+        required: ["url", "token", "expire_dans_secondes"],
+        properties: {
+          url: {
+            type: "string",
+            example: "/ui/circuit.html?token=eyJhbGciOi...",
+          },
+          token: { type: "string" },
+          expire_dans_secondes: { type: "integer", example: 1800 },
+        },
+      },
+      AtelierCircuit: {
+        type: "object",
+        required: [
+          "mode",
+          "exercice",
+          "type_circuit",
+          "schema_initial",
+          "composants_autorises",
+        ],
+        properties: {
+          mode: { type: "string", enum: ["etudiant", "prof"] },
+          exercice: {
+            type: "object",
+            required: ["id", "titre", "enonce", "matiere"],
+            properties: {
+              id: { type: "integer", example: 51 },
+              titre: { type: "string", example: "Filtre passe-bas RC" },
+              enonce: { type: "string" },
+              matiere: { type: "string", example: "Électronique" },
+            },
+          },
+          type_circuit: { type: "string", example: "filtre_rc" },
+          schema_initial: ref("SchemaCircuitData"),
+          composants_autorises: {
+            type: "array",
+            items: ref("TypeComposant"),
+          },
+          schema_solution: ref("SchemaCircuitData"),
+        },
+      },
+      ResultatVerificationCircuit: {
+        type: "object",
+        required: ["valide", "score", "diagnostics"],
+        properties: {
+          valide: { type: "boolean", example: true },
+          score: { type: "integer", minimum: 0, maximum: 100, example: 100 },
+          diagnostics: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["code", "severite", "message"],
+              properties: {
+                code: { type: "string", example: "CIRCUIT_VALIDE" },
+                severite: {
+                  type: "string",
+                  enum: ["erreur", "avertissement", "info"],
+                },
+                message: { type: "string" },
+                composantIds: {
+                  type: "array",
+                  items: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+      },
+      SolutionModification: {
+        type: "object",
+        required: [
+          "schema_initial",
+          "schema_solution",
+          "composants_autorises",
+        ],
+        properties: {
+          type_circuit: { type: "string", minLength: 1, maxLength: 100 },
+          enonce: { type: "string", minLength: 1, maxLength: 2000 },
+          schema_initial: ref("SchemaCircuitData"),
+          schema_solution: ref("SchemaCircuitData"),
+          composants_autorises: {
+            type: "array",
+            minItems: 1,
+            items: ref("TypeComposant"),
           },
         },
       },
