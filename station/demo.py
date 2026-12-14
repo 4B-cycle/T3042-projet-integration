@@ -2,7 +2,7 @@
 Démo de la station : 2 boutons, LED RGB, écran LCD 20x4, micro, enceinte Bluetooth.
 
   Bouton MARCHE (GPIO 27) : allume / éteint la station
-  Bouton PARLER (GPIO 17) : 1er appui = le micro écoute, 2e appui = on envoie la question
+  Bouton PARLER (GPIO 10) : 1er appui = le micro écoute, 2e appui = on envoie la question
 
   Couleurs de la LED :
     ROUGE            = station éteinte (on ne peut rien faire)
@@ -14,6 +14,8 @@ Démo de la station : 2 boutons, LED RGB, écran LCD 20x4, micro, enceinte Bluet
 
 Lancement (depuis le dossier station) :  python3 demo.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "modules"))  # les modules (écran, micro, voix…) sont dans station/modules
 import queue
 import subprocess
 import time
@@ -27,7 +29,7 @@ from micro import ouvrir_micro, fermer_micro, amplifier
 from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation
 
 # --- Réglages -----------------------------------------------------------------
-GPIO_PARLER = 17          # broche physique 11
+GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29

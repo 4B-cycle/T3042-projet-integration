@@ -11,6 +11,8 @@ Plus tard : bouton à la place d'Entrée, LED, écran LCD.
 
 Lancement (depuis le dossier station) :  python3 station.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "modules"))  # les modules (écran, micro, voix…) sont dans station/modules
 from micro import ouvrir_micro, fermer_micro, amplifier
 from haut_parleur import parler
 from tuteur import transcrire, talk_to_tuteur

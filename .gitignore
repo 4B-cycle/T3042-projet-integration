@@ -6,6 +6,7 @@ node_modules/
 dist/
 build/
 /src/generated/
+
 # Configuration confidentielle du déploiement
 .env.*
 !.env.example
@@ -13,3 +14,6 @@ build/
 *.key
 backups/
 config-*.json
+
+# programme compilé sur le Pi
+station/modules/micro_pio

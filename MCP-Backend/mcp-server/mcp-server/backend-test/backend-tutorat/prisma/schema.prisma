@@ -143,7 +143,8 @@ model Exercice {
   // SetNull : supprimer un examen blanc ne doit PAS supprimer ses exercices (v1 : Cascade).
   examen     Examen?   @relation(fields: [examenId], references: [id], onDelete: SetNull)
 
-  resultats  Resultat[]
+  resultats     Resultat[]
+  schemaCircuit SchemaCircuit?
 
   @@index([matiereId, niveau])
   @@index([coursId])
@@ -192,4 +193,18 @@ model Resultat {
 
   @@index([etudiantId, creeLe])
   @@map("resultat")
+}
+
+model SchemaCircuit {
+  id                  Int      @id @default(autoincrement())
+  exerciceId          Int      @unique @map("exercice_id")
+  typeCircuit         String   @map("type_circuit")
+  schemaInitial       Json     @map("schema_initial")
+  schemaSolution      Json     @map("schema_solution")
+  composantsAutorises Json     @map("composants_autorises")
+  creeLe              DateTime @default(now()) @map("cree_le")
+  modifieLe           DateTime @updatedAt @map("modifie_le")
+  exercice            Exercice @relation(fields: [exerciceId], references: [id], onDelete: Cascade)
+
+  @@map("schema_circuit")
 }

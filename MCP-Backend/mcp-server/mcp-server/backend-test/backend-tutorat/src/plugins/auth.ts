@@ -26,8 +26,12 @@ const correspond = (jeton: string, attendu: Buffer) => timingSafeEqual(empreinte
 
 const refuser = (reply: FastifyReply) => reply.code(403).send({ error: "Accès refusé" });
 
-/** Ce que le jeton "service" a le droit d'appeler : la boucle du MCP, et rien d'autre. */
-const routeAutoriseeAuService = (route: string) => route === "/agendas" || route.startsWith("/etudiants/:id/rappels");
+/** Ce que le jeton "service" a le droit d'appeler : la boucle du MCP et l'administration des circuits. */
+const routeAutoriseeAuService = (route: string) =>
+  route === "/agendas" ||
+  route.startsWith("/etudiants/:id/rappels") ||
+  route === "/circuits" ||
+  route.startsWith("/circuits/");
 
 /**
  * Hook exécuté avant chaque route protégée :

@@ -13,7 +13,7 @@ Le principe : chaque information passe par au moins DEUX sens (la vue, l'ouïe, 
 
 Boutons :
   MARCHE    (GPIO 27) : allume / éteint la station
-  PARLER    (GPIO 17) : 1er appui = le micro écoute, 2e appui = on envoie la question
+  PARLER    (GPIO 10) : 1er appui = le micro écoute, 2e appui = on envoie la question
   SUIVANT   (GPIO 6)  : page suivante de la réponse
   PRECEDENT (GPIO 13) : page précédente
   REPETER   (GPIO 26, module tactile) : relit la dernière réponse
@@ -28,6 +28,8 @@ LED RGB :
 
 Lancement (depuis le dossier station) :  python3 demo4.py
 """
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "modules"))  # les modules (écran, micro, voix…) sont dans station/modules
 import os
 import queue
 import subprocess
@@ -53,12 +55,12 @@ from micro import ouvrir_micro, fermer_micro, amplifier
 from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation
 
 # --- Réglages -----------------------------------------------------------------
-GPIO_PARLER = 17          # broche physique 11
+GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
 GPIO_MARCHE = 27          # broche physique 13
 GPIO_LED = (22, 23, 24)   # broches 15, 16, 18 (rouge, vert, bleu)
 GPIO_BUZZER = 5           # broche 29  (buzzer PASSIF)
-GPIO_BLANCHE = 25         # broche 22  (LED blanche : le flash)
-GPIO_REPETER = 26         # broche 37  (module tactile TTP223)
+GPIO_BLANCHE = 9          # broche 21  (LED blanche : le flash) — GPIO 25 HS
+GPIO_REPETER = 26         # broche 37  (bouton poussoir RÉPÉTER)
 GPIO_SUIVANT = 6          # broche 31
 GPIO_PRECEDENT = 13       # broche 33
 
@@ -69,9 +71,9 @@ VOLUME = "60%"            # volume de départ (le potentiomètre le change ensui
 VOLUME_MIN = 10           # en %, potentiomètre tout à gauche (jamais complètement muet)
 VOLUME_MAX = 100          # en %, potentiomètre tout à droite
 
-ADS_ADRESSE = 0x48        # ADS1115 : ADDR relié au GND
-CANAL_POTAR = 0           # potentiomètre sur A0
-CANAL_LDR = 1             # LDR sur A1
+ADS_ADRESSE = 0x4B        # ADS1115 : répond en 0x4B (testé avec i2cdetect -y 1) — avant 0x48
+CANAL_POTAR = 1           # potentiomètre sur A1 (branché ainsi dans la boîte)
+CANAL_LDR = 0             # LDR sur A0 (branchée ainsi dans la boîte)
 
 ROUGE = (1, 0, 0)
 VERT = (0, 1, 0)
@@ -89,8 +91,8 @@ bouton_parler = Button(GPIO_PARLER, bounce_time=0.05)
 bouton_marche = Button(GPIO_MARCHE, bounce_time=0.05)
 bouton_suivant = Button(GPIO_SUIVANT, bounce_time=0.05)
 bouton_precedent = Button(GPIO_PRECEDENT, bounce_time=0.05)
-# le module tactile envoie 1 quand on le touche : pas de résistance de tirage, actif à l'état haut
-bouton_repeter = Button(GPIO_REPETER, pull_up=None, active_state=True, bounce_time=0.05)
+# bouton poussoir, branché comme les autres : une patte au GPIO 26, l'autre au GND
+bouton_repeter = Button(GPIO_REPETER, bounce_time=0.05)
 
 # Les boutons déposent juste un « message » dans une file ; la boucle principale agit.
 evenements = queue.Queue()
@@ -132,6 +134,8 @@ def ads_demarrer():
     try:
         import smbus
         ads = smbus.SMBus(1)
+        if not ads_retrouver():
+            raise OSError("aucune réponse entre 0x48 et 0x4B")
         ads_lire(CANAL_POTAR)
     except (OSError, ImportError) as erreur:
         print("[ADS1115] introuvable (" + str(erreur) + ") : volume fixe, LED au maximum")
@@ -142,13 +146,36 @@ def ads_lire(canal):
     """Renvoie la tension de l'entrée A0..A3, ramenée entre 0 (0 V) et 1 (3,3 V)."""
     # registre de configuration : une mesure, entrée canal / GND, ±4,096 V, 128 mesures/s
     config = 0x8000 | ((0x4 + canal) << 12) | 0x0200 | 0x0100 | 0x0080 | 0x0003
+    time.sleep(0.01)                                  # petite pause : l'ADS n'aime pas les échanges collés
     ads.write_i2c_block_data(ADS_ADRESSE, 0x01, [config >> 8, config & 0xFF])
-    time.sleep(0.01)                                  # la mesure prend ~8 ms
-    haut, bas = ads.read_i2c_block_data(ADS_ADRESSE, 0x00, 2)
-    valeur = (haut << 8) | bas
+    # on ATTEND que la mesure soit finie (bit 15 du réglage = 1), sinon on relit l'ancienne
+    # mesure… celle de l'autre entrée (c'était le bug du volume bloqué à 90 %)
+    time.sleep(0.009)
+    for _ in range(10):
+        reglage = ads.read_word_data(ADS_ADRESSE, 0x01)
+        if (reglage & 0xFF) & 0x80:                   # l'octet fort arrive en premier : bit 15 = bit 7 du 1er octet
+            break
+        time.sleep(0.003)
+    mot = ads.read_word_data(ADS_ADRESSE, 0x00)
+    valeur = ((mot & 0xFF) << 8) | (mot >> 8)
     if valeur > 0x7FFF:                               # nombre négatif (bruit autour de 0 V)
         valeur = 0
     return min(valeur / 26400, 1.0)                   # 3,3 V ≈ 26400 sur ±4,096 V
+
+
+def ads_retrouver():
+    """L'ADS1115 de la station change parfois d'adresse (0x48 à 0x4B) : on le recherche."""
+    global ADS_ADRESSE
+    for adresse in (0x48, 0x49, 0x4A, 0x4B):
+        try:
+            ads.read_word_data(adresse, 0x01)          # lit son réglage : s'il répond, c'est lui
+            if adresse != ADS_ADRESSE:
+                print("[ADS1115] retrouvé à l'adresse", hex(adresse))
+            ADS_ADRESSE = adresse
+            return True
+        except OSError:
+            pass
+    return False
 
 
 def lire_capteurs():
@@ -159,19 +186,25 @@ def lire_capteurs():
         lumiere = ads_lire(CANAL_LDR)
         potar = ads_lire(CANAL_POTAR)
     except OSError:
+        ads_retrouver()                                # on réessaiera à la prochaine lecture
         return
     # LDR : plus il y a de lumière, plus la tension monte -> LED plus fortes
     nouvelle = round(0.25 + 0.75 * lumiere, 1)
-    if nouvelle != etat["lumiere"]:
+    # on ne change que si la lumière a vraiment changé (>= 0,2) : évite que ça clignote tout seul
+    if etat["lumiere"] is None or abs(nouvelle - etat["lumiere"]) >= 0.2:
         etat["lumiere"] = nouvelle
         appliquer_led()
+        journal.etape("Lumière de la pièce : " + str(int(lumiere * 100)) + " % -> LED à "
+                      + str(int(nouvelle * 100)) + " %", journal.CYAN)
     # potentiomètre : le volume, par pas de 5 %
     volume = VOLUME_MIN + potar * (VOLUME_MAX - VOLUME_MIN)
     volume = int(round(volume / 5) * 5)
-    if volume != etat["volume"]:
+    # on ne change que si le potar a vraiment bougé (>= 10 %) : évite le « 55 % / 60 % » qui saute tout seul
+    if etat["volume"] is None or abs(volume - etat["volume"]) >= 10:
         premiere_fois = etat["volume"] is None
         etat["volume"] = volume
-        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"])
+        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"],
+                       stderr=subprocess.DEVNULL)   # cache les avertissements RTKit (sans gravité)
         journal.etape("Volume : " + str(volume) + " %", journal.CYAN)
         if etat["accueil"]:
             lcd.ecrire("Volume : " + str(volume) + " %", 2)
@@ -436,7 +469,7 @@ def main():
     journal.titre("STATION TUTEUR ACCESSIBLE (HTTPS) - " + NOM_AGENT)
     journal.etape("Serveur : " + ADRESSE_HTTPS)
     # régler le volume du haut-parleur (la sortie par défaut de PipeWire)
-    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME])
+    subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", VOLUME], stderr=subprocess.DEVNULL)
     lcd.initialiser()
     ads_demarrer()
     lire_capteurs()

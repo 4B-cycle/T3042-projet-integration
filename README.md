@@ -19,7 +19,7 @@
                     ▼
             Serveur MCP Python ─▶ Backend API + PostgreSQL
                     ├─▶ Moodle (calendrier iCal)
-                    └─▶ ntfy ─▶ 📱 notifications
+                    └─▶ ntfy ─▶  notifications
 Robot Raspberry Pi ─(Wi-Fi)─▶ serveur
 ```
 

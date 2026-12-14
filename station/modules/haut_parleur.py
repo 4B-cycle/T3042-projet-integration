@@ -61,7 +61,7 @@ def parler(texte, vitesse=1.0):
     except (FileNotFoundError, subprocess.CalledProcessError):
         a_jouer = FICHIER_VOIX
     # 3. jouer le fichier sur la sortie par défaut (le haut-parleur USB)
-    subprocess.run(["pw-play", a_jouer])
+    subprocess.run(["pw-play", a_jouer], stderr=subprocess.DEVNULL)   # cache les avertissements RTKit
 
 
 if __name__ == "__main__":

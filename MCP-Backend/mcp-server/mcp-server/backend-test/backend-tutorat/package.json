@@ -17,12 +17,14 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "docs:export": "tsx scripts/export-openapi.ts",
-    "jwt": "tsx --env-file=.env scripts/generer-jwt.ts"
+    "jwt": "tsx --env-file=.env scripts/generer-jwt.ts",
+    "seed:circuits": "tsx --env-file=.env scripts/seed-circuits.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.0.0",
     "@fastify/swagger-ui": "^5.0.0",
     "@prisma/client": "^6.0.0",
