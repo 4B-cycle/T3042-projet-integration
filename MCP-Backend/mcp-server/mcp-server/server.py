@@ -37,6 +37,8 @@ Routes du Backend API utilisées (PROPOSITION à valider avec le backend)
     POST   /etudiants/{id}/resultats                  <- {"exercice_id", "reussi", "score"?}
     GET    /etudiants/{id}/progression                -> bilan par matière
     GET    /cours?recherche=&matiere=                 -> liste de cours
+    GET    /circuits                                  -> liste des exercices de circuits électroniques
+    POST   /etudiants/{id}/circuits/{id_exercice}/lien -> lien signé vers l'atelier électronique
 
 Qui est l'étudiant ? (authentification)
 ---------------------------------------
@@ -63,6 +65,7 @@ Format JSON attendu en retour :
 Configuration (variables d'environnement)
 -----------------------------------------
     BACKEND_URL          adresse du Backend API   (défaut : http://localhost:8001)
+    BACKEND_PUBLIC_URL   adresse publique du Backend API vue du navigateur (défaut : DASHBOARD_URL_PUBLIQUE ou BACKEND_URL)
     BACKEND_TOKEN        jeton "étudiant" : même valeur que BACKEND_TOKEN du backend (obligatoire)
     BACKEND_SERVICE_TOKEN  jeton "service" de la boucle automatique : même valeur que
                          BACKEND_SERVICE_TOKEN du backend (obligatoire)
@@ -103,6 +106,12 @@ logger = logging.getLogger("ai-student-assistant")
 # Adresse du Backend API. On la lit dans l'environnement pour pouvoir changer
 # de machine (PC local, serveur de l'école…) sans modifier le code.
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8001")
+
+# Adresse du Backend API vue par le NAVIGATEUR de l'étudiant (pour transformer les chemins
+# relatifs comme /ui/circuit.html?token=... en URL cliquables quand BACKEND_URL est interne).
+BACKEND_PUBLIC_URL = (
+    os.getenv("BACKEND_PUBLIC_URL") or os.getenv("DASHBOARD_URL_PUBLIQUE") or BACKEND_URL
+).rstrip("/")
 
 # Jeton "étudiant" : prouve au backend que l'appel vient bien de nous. Il est TOUJOURS envoyé avec
 # le JWT de l'étudiant (voir appeler_backend) : seul, il ne donne accès à rien.
@@ -656,6 +665,9 @@ mcp = MCPServer(
         "synchroniser_agenda_maintenant. Pour voir l'agenda, les événements, les échéances ou les rappels "
         "(Moodle compris), appelle lister_rappels. Pour les autres demandes, utilise les outils de rappels, "
         "exercices, résultats, progression, difficultés et cours selon leur description. "
+        "Dès que l'étudiant veut s'entraîner, pratiquer ou réaliser un schéma/circuit en électronique (ELO1), "
+        "utilise lister_exercices_electronique puis ouvrir_atelier_electronique et affiche directement le lien "
+        "cliquable dans ta réponse. "
         "Les dates s'écrivent au format AAAA-MM-JJ HH:MM."
     ),
     lifespan=demarrage_et_arret,  # démarre la boucle des rappels automatiques
@@ -963,6 +975,78 @@ async def voir_dashboard(ctx: Context) -> str:
         return f"Le dashboard n'est pas disponible pour le moment : {lien}"
     minutes = lien["valable_secondes"] // 60
     return f"[Ouvrir mon dashboard de progression]({lien['url']}) (lien valable {minutes} minutes)"
+
+
+# --- Outils : atelier électronique -------------------------------------------
+
+
+@mcp.tool()
+async def lister_exercices_electronique(ctx: Context) -> str:
+    """Liste les exercices interactifs de circuits électroniques (ELO1) disponibles.
+
+    À utiliser dès que l'étudiant veut s'entraîner, pratiquer, réviser ou réaliser un
+    schéma/circuit en électronique (ELO1 : pont diviseur, filtre RC, redressement, etc.).
+    Utilise ensuite ouvrir_atelier_electronique avec le numéro d'exercice choisi pour
+    fournir le lien cliquable de l'atelier à l'étudiant.
+    """
+    identite = identite_courante(ctx)
+    if identite is None:
+        return SANS_IDENTITE
+    circuits = await appeler_backend("GET", "/circuits", identite=identite)
+    if isinstance(circuits, str):
+        return circuits
+    if not circuits:
+        return "Aucun exercice de circuit électronique disponible pour le moment."
+    lignes = []
+    for c in circuits:
+        ligne = f"- Exercice n°{c['exercice_id']} : {c['titre']} (type : {c['type_circuit']}, matière : {c['matiere']})"
+        if c.get("enonce"):
+            ligne += f" — {c['enonce']}"
+        lignes.append(ligne)
+    return "\n".join(lignes)
+
+
+@mcp.tool()
+async def ouvrir_atelier_electronique(id_exercice: int, ctx: Context) -> str:
+    """Génère un lien signé cliquable pour ouvrir l'atelier interactif de schémas électroniques (ELO1).
+
+    À utiliser dès qu'un étudiant veut réaliser ou pratiquer un circuit électronique précis
+    (récupère d'abord id_exercice avec lister_exercices_electronique si tu ne le connais pas).
+
+    IMPORTANT : affiche le lien Markdown cliquable renvoyé directement dans ta réponse à
+    l'étudiant, tel quel, sans le tronquer ni le modifier. Le lien est temporaire ; s'il
+    expire, rappelle cet outil pour en générer un nouveau.
+
+    Args:
+        id_exercice: numéro de l'exercice électronique (affiché par lister_exercices_electronique).
+    """
+    identite = identite_courante(ctx)
+    if identite is None:
+        return SANS_IDENTITE
+    if id_exercice <= 0:
+        return "Numéro d'exercice invalide : utilise un entier positif (visible avec lister_exercices_electronique)."
+    lien = await appeler_backend(
+        "POST", f"/etudiants/{identite.id}/circuits/{id_exercice}/lien", identite=identite
+    )
+    if isinstance(lien, str):
+        if lien == "Élément introuvable.":
+            return (
+                f"Aucun atelier électronique trouvé pour l'exercice n°{id_exercice}. "
+                "Utilise lister_exercices_electronique pour voir les exercices disponibles."
+            )
+        return f"L'atelier électronique n'est pas disponible pour le moment : {lien}"
+    url_brute = lien["url"]
+    url_complete = (
+        url_brute
+        if url_brute.startswith(("http://", "https://"))
+        else f"{BACKEND_PUBLIC_URL}/{url_brute.lstrip('/')}"
+    )
+    secondes = int(lien.get("expire_dans_secondes", 1800))
+    minutes = max(1, secondes // 60)
+    return (
+        f"[Ouvrir l'atelier électronique (exercice n°{id_exercice})]({url_complete}) "
+        f"(lien valable {minutes} minutes)"
+    )
 
 
 # --- Outils : cours ----------------------------------------------------------
