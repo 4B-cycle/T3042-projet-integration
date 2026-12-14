@@ -1388,7 +1388,7 @@ export const openapiDocument: OpenAPIV3.Document = {
         properties: {
           url: {
             type: "string",
-            example: "/ui/circuit.html?token=eyJhbGciOi...",
+            example: "http://192.168.1.20:8001/ui/circuit.html?token=eyJhbGciOi...",
           },
           token: { type: "string" },
           expire_dans_secondes: { type: "integer", example: 1800 },

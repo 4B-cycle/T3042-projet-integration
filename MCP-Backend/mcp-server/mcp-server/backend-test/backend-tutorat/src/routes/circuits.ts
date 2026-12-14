@@ -176,9 +176,10 @@ export async function circuitsRoutes(app: FastifyInstance) {
       config.OPENWEBUI_JWT_SECRET,
       DUREE_LIEN_ATELIER_SECONDES,
     );
+    const base = (config.DASHBOARD_URL_PUBLIQUE ?? `http://localhost:${config.PORT}`).replace(/\/+$/, "");
 
     return reply.code(200).send({
-      url: `/ui/circuit.html?token=${token}`,
+      url: `${base}/ui/circuit.html?token=${token}`,
       token,
       expire_dans_secondes: DUREE_LIEN_ATELIER_SECONDES,
     });
@@ -204,9 +205,10 @@ export async function circuitsRoutes(app: FastifyInstance) {
       config.OPENWEBUI_JWT_SECRET,
       DUREE_LIEN_ATELIER_SECONDES,
     );
+    const base = (config.DASHBOARD_URL_PUBLIQUE ?? `http://localhost:${config.PORT}`).replace(/\/+$/, "");
 
     return reply.code(200).send({
-      url: `/ui/circuit.html?token=${token}`,
+      url: `${base}/ui/circuit.html?token=${token}`,
       token,
       expire_dans_secondes: DUREE_LIEN_ATELIER_SECONDES,
     });

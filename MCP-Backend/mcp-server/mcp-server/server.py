@@ -65,7 +65,6 @@ Format JSON attendu en retour :
 Configuration (variables d'environnement)
 -----------------------------------------
     BACKEND_URL          adresse du Backend API   (défaut : http://localhost:8001)
-    BACKEND_PUBLIC_URL   adresse publique du Backend API vue du navigateur (défaut : DASHBOARD_URL_PUBLIQUE ou BACKEND_URL)
     BACKEND_TOKEN        jeton "étudiant" : même valeur que BACKEND_TOKEN du backend (obligatoire)
     BACKEND_SERVICE_TOKEN  jeton "service" de la boucle automatique : même valeur que
                          BACKEND_SERVICE_TOKEN du backend (obligatoire)
@@ -106,12 +105,6 @@ logger = logging.getLogger("ai-student-assistant")
 # Adresse du Backend API. On la lit dans l'environnement pour pouvoir changer
 # de machine (PC local, serveur de l'école…) sans modifier le code.
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8001")
-
-# Adresse du Backend API vue par le NAVIGATEUR de l'étudiant (pour transformer les chemins
-# relatifs comme /ui/circuit.html?token=... en URL cliquables quand BACKEND_URL est interne).
-BACKEND_PUBLIC_URL = (
-    os.getenv("BACKEND_PUBLIC_URL") or os.getenv("DASHBOARD_URL_PUBLIQUE") or BACKEND_URL
-).rstrip("/")
 
 # Jeton "étudiant" : prouve au backend que l'appel vient bien de nous. Il est TOUJOURS envoyé avec
 # le JWT de l'étudiant (voir appeler_backend) : seul, il ne donne accès à rien.
@@ -1035,16 +1028,10 @@ async def ouvrir_atelier_electronique(id_exercice: int, ctx: Context) -> str:
                 "Utilise lister_exercices_electronique pour voir les exercices disponibles."
             )
         return f"L'atelier électronique n'est pas disponible pour le moment : {lien}"
-    url_brute = lien["url"]
-    url_complete = (
-        url_brute
-        if url_brute.startswith(("http://", "https://"))
-        else f"{BACKEND_PUBLIC_URL}/{url_brute.lstrip('/')}"
-    )
     secondes = int(lien.get("expire_dans_secondes", 1800))
     minutes = max(1, secondes // 60)
     return (
-        f"[Ouvrir l'atelier électronique (exercice n°{id_exercice})]({url_complete}) "
+        f"[Ouvrir l'atelier électronique (exercice n°{id_exercice})]({lien['url']}) "
         f"(lien valable {minutes} minutes)"
     )
 

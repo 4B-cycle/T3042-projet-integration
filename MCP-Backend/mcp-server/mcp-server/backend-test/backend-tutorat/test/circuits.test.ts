@@ -220,7 +220,9 @@ describe("routes de l'atelier électronique", () => {
       });
       expect(r200.statusCode).toBe(200);
       const corps = r200.json();
-      expect(corps.url).toBe(`/ui/circuit.html?token=${corps.token}`);
+      expect(corps.url).toMatch(/^https?:\/\/.+\/ui\/circuit\.html\?token=/);
+      expect(new URL(corps.url).pathname).toBe("/ui/circuit.html");
+      expect(new URL(corps.url).searchParams.get("token")).toBe(corps.token);
       expect(corps.expire_dans_secondes).toBe(DUREE_LIEN_ATELIER_SECONDES);
       const claims = verifierJetonAtelier(corps.token, SECRET_JWT);
       expect(claims).toMatchObject({ mode: "etudiant", etudiantId: "alice", exerciceId: 10 });
@@ -234,7 +236,11 @@ describe("routes de l'atelier électronique", () => {
         headers: AUTH_SERVICE,
       });
       expect(r.statusCode).toBe(200);
-      const claims = verifierJetonAtelier(r.json().token, SECRET_JWT);
+      const corps = r.json();
+      expect(corps.url).toMatch(/^https?:\/\/.+\/ui\/circuit\.html\?token=/);
+      expect(new URL(corps.url).pathname).toBe("/ui/circuit.html");
+      expect(new URL(corps.url).searchParams.get("token")).toBe(corps.token);
+      const claims = verifierJetonAtelier(corps.token, SECRET_JWT);
       expect(claims).toMatchObject({ mode: "prof", exerciceId: 10 });
     });
   });
