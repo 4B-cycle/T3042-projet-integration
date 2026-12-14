@@ -11,6 +11,7 @@ import { tutoratRoutes } from "./routes/tutorat.js";
 import { examensRoutes } from "./routes/examens.js";
 import { resultatsRoutes } from "./routes/resultats.js";
 import { dashboardPageRoute, dashboardRoutes } from "./routes/dashboard.js";
+import { stationsEtudiantRoutes, stationsRoutes } from "./routes/stations.js";
 
 /** Construit l'application (séparée de server.ts pour pouvoir la tester sans ouvrir de port). */
 export async function buildApp() {
@@ -51,6 +52,10 @@ export async function buildApp() {
   // (fabriqué par POST /etudiants/{id}/dashboard/lien) : voir routes/dashboard.ts.
   await app.register(dashboardPageRoute);
 
+  // Routes des stations Raspberry Pi : hors du bloc protégé, car la station n'a pas BACKEND_TOKEN.
+  // Chaque route vérifie elle-même le secret de la station (en-tête X-Station-Secret) : voir routes/stations.ts.
+  await app.register(stationsRoutes);
+
   // Tout ce qui est enregistré dans ce bloc passe d'abord par verifierToken : il identifie l'appelant
   // (étudiant ou service) et refuse (403) l'accès aux données d'un autre étudiant.
   await app.register(async (protege) => {
@@ -61,6 +66,7 @@ export async function buildApp() {
     await protege.register(examensRoutes);
     await protege.register(resultatsRoutes);
     await protege.register(dashboardRoutes);
+    await protege.register(stationsEtudiantRoutes);
   });
 
   return app;

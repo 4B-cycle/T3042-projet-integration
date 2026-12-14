@@ -656,6 +656,8 @@ mcp = MCPServer(
         "synchroniser_agenda_maintenant. Pour voir l'agenda, les événements, les échéances ou les rappels "
         "(Moodle compris), appelle lister_rappels. Pour les autres demandes, utilise les outils de rappels, "
         "exercices, résultats, progression, difficultés et cours selon leur description. "
+        "STATION : si l'étudiant donne le code à 6 chiffres affiché sur sa station Raspberry Pi, ou demande de lier "
+        "/ connecter sa station, appelle lier_station avec ce code ; pour la libérer, appelle delier_station. "
         "Les dates s'écrivent au format AAAA-MM-JJ HH:MM."
     ),
     lifespan=demarrage_et_arret,  # démarre la boucle des rappels automatiques
@@ -989,6 +991,120 @@ async def chercher_cours(recherche: str, ctx: Context, matiere: str | None = Non
     if not cours:  # rien trouvé
         return f"Aucun cours trouvé pour « {recherche} »."
     return "\n".join(f"- [{c['matiere']}] {c['titre']} : {c['resume']}" for c in cours[:5])  # 5 max pour rester court
+
+
+# --- Outils : station Raspberry Pi -----------------------------------------------
+#
+# La station (interface vocale de l'étudiant) affiche et dit un code à 6 chiffres. L'étudiant le donne
+# au tuteur : lier_station crée une clé API Open WebUI POUR CET ÉTUDIANT (avec son jeton de session)
+# et la confie au backend avec le code. La station la récupère et travaille ensuite au nom de l'étudiant.
+# La clé n'est JAMAIS renvoyée au LLM ni écrite dans les journaux.
+
+
+def prenom_depuis_jwt(jeton: str) -> str | None:
+    """Prénom de l'étudiant (champ « name » du JWT d'Open WebUI), pour que la station dise « Bonjour Paul »."""
+    try:
+        contenu = jeton.split(".")[1]
+        contenu += "=" * (-len(contenu) % 4)
+        nom = json.loads(base64.urlsafe_b64decode(contenu)).get("name")
+    except (IndexError, ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(nom, str) or not nom.strip():
+        return None
+    return nom.strip().split()[0][:60]
+
+
+@mcp.tool()
+async def lier_station(code: str, ctx: Context) -> str:
+    """Lie la station Raspberry Pi de l'étudiant à son compte.
+
+    À appeler quand l'étudiant donne le code à 6 chiffres affiché sur sa station
+    (ex. « lie ma station 482913 », « le code de la station est 482 913 »).
+
+    Args:
+        code: le code à 6 chiffres affiché par la station (les espaces sont acceptés).
+    """
+    identite = identite_courante(ctx)
+    if identite is None:
+        return SANS_IDENTITE
+    chiffres = re.sub(r"\D", "", code or "")
+    if len(chiffres) != 6:
+        return "Le code de la station fait 6 chiffres. Lis-le sur l'écran de la station et redonne-le-moi."
+    jeton_session = jeton_session_openwebui(ctx)
+    if not jeton_session:
+        return (
+            "Impossible de lier la station : Open WebUI n'a pas transmis la session de l'étudiant "
+            "(la connexion au serveur MCP doit être réglée sur l'authentification « session »)."
+        )
+
+    # 1. Créer une clé API pour CET étudiant (Open WebUI n'en garde qu'une par compte : elle remplace l'ancienne).
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            reponse = await client.post(
+                f"{OPENWEBUI_URL}/api/v1/auths/api_key", headers={"Authorization": f"Bearer {jeton_session}"}
+            )
+    except httpx.HTTPError as erreur:
+        logger.warning("Open WebUI injoignable pour créer la clé de station : %s", type(erreur).__name__)
+        return "Impossible de joindre Open WebUI pour préparer la station. Réessaie dans un instant."
+    if reponse.status_code in (401, 403):
+        return (
+            "Open WebUI refuse de créer une clé pour la station : l'administrateur doit activer les clés API "
+            "(Admin → Réglages → Général → « Activer les clés API »)."
+        )
+    try:
+        reponse.raise_for_status()
+        cle_api = reponse.json()["api_key"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        logger.warning("Réponse inattendue d'Open WebUI à la création de clé (HTTP %s)", reponse.status_code)
+        return "Open WebUI n'a pas pu créer la clé de la station. Réessaie plus tard."
+
+    # 2. La confier au backend avec le code (il la chiffre et la remet à la station).
+    corps = {"code": chiffres, "cle_api": cle_api}
+    prenom = prenom_depuis_jwt(identite.jeton)
+    if prenom:
+        corps["nom"] = prenom
+    resultat = await appeler_backend("POST", f"/etudiants/{identite.id}/stations/lier", identite=identite, json=corps)
+    if isinstance(resultat, str):
+        if "429" in resultat:
+            return "Trop de codes faux d'affilée : attends quelques minutes avant de réessayer."
+        if "400" in resultat:
+            return (
+                "Ce code n'est pas valable ou a expiré (il dure 10 minutes). Regarde le code affiché "
+                "maintenant sur la station et redonne-le-moi."
+            )
+        if "503" in resultat:
+            return "La liaison des stations n'est pas encore activée sur le serveur (STATION_CLE_CHIFFREMENT)."
+        return f"Impossible de lier la station : {resultat}"
+    return "C'est fait : ta station est liée à ton compte. Elle va te saluer dans quelques secondes."
+
+
+@mcp.tool()
+async def delier_station(ctx: Context) -> str:
+    """Libère la ou les stations Raspberry Pi liées au compte de l'étudiant.
+
+    À appeler quand l'étudiant veut déconnecter / délier / libérer sa station
+    (par exemple avant de la prêter à quelqu'un d'autre).
+    """
+    identite = identite_courante(ctx)
+    if identite is None:
+        return SANS_IDENTITE
+    resultat = await appeler_backend("DELETE", f"/etudiants/{identite.id}/stations", identite=identite)
+    if isinstance(resultat, str):
+        return f"Impossible de libérer la station : {resultat}"
+    # On supprime aussi la clé API côté Open WebUI : même si une station l'avait gardée, elle ne marche plus.
+    jeton_session = jeton_session_openwebui(ctx)
+    if jeton_session:
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.delete(
+                    f"{OPENWEBUI_URL}/api/v1/auths/api_key", headers={"Authorization": f"Bearer {jeton_session}"}
+                )
+        except httpx.HTTPError as erreur:
+            logger.warning("Clé API non supprimée dans Open WebUI : %s", type(erreur).__name__)
+    nombre = resultat.get("deliees", 0) if isinstance(resultat, dict) else 0
+    if nombre == 0:
+        return "Aucune station n'était liée à ton compte."
+    return f"C'est fait : {nombre} station(s) libérée(s). Elle(s) afficheront un nouveau code."
 
 
 # --- Outil de diagnostic (à retirer une fois l'authentification validée) -----------

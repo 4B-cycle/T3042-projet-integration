@@ -52,6 +52,7 @@ export const openapiDocument: OpenAPIV3.Document = {
     { name: "Difficultés", description: "Notions mal maîtrisées par l'étudiant" },
     { name: "Cours", description: "Recherche dans les cours" },
     { name: "Progression", description: "Résultats d'exercices et bilan, privés à chaque étudiant" },
+    { name: "Stations", description: "Liaison d'une station Raspberry Pi au compte d'un étudiant (code à 6 chiffres)" },
   ],
   // Les DEUX éléments dans le même objet = les deux sont exigés (jeton ET JWT d'identité).
   security: [{ bearerAuth: [], openWebUiJwt: [] }],
@@ -401,6 +402,99 @@ export const openapiDocument: OpenAPIV3.Document = {
     },
 
     // ----- Cours -----
+    // ----- Stations Raspberry Pi -----
+    "/stations/{station}/code": {
+      parameters: [paramRef("StationId")],
+      post: {
+        tags: ["Stations"],
+        summary: "Demander un code de liaison (appelé par la station)",
+        description:
+          "Libère la station et lui donne un nouveau code à 6 chiffres, valable 10 minutes. La station l'affiche " +
+          "et le dit ; l'étudiant le donne au tuteur dans Open WebUI. Authentification : secret de la station.",
+        security: [{ stationSecret: [] }],
+        responses: {
+          "201": { description: "Code créé", content: { "application/json": { schema: ref("CodeStation") } } },
+          "401": { description: "Station inconnue ou secret incorrect", content: jsonErreur },
+          "503": { description: "Liaison désactivée (STATION_CLE_CHIFFREMENT manquant)", content: jsonErreur },
+        },
+      },
+    },
+    "/stations/{station}/liaison": {
+      parameters: [paramRef("StationId")],
+      get: {
+        tags: ["Stations"],
+        summary: "La station est-elle liée ? (appelé par la station)",
+        description:
+          "Tant que l'étudiant n'a pas donné le code : `{ lie: false }`. Ensuite : `{ lie: true, cle_api, etudiant }`, " +
+          "avec la clé API Open WebUI de l'étudiant (déchiffrée). La station la garde en mémoire seulement.",
+        security: [{ stationSecret: [] }],
+        responses: {
+          "200": { description: "État de la liaison", content: { "application/json": { schema: ref("LiaisonStation") } } },
+          "401": { description: "Station inconnue ou secret incorrect", content: jsonErreur },
+          "503": { description: "Liaison désactivée (STATION_CLE_CHIFFREMENT manquant)", content: jsonErreur },
+        },
+      },
+      delete: {
+        tags: ["Stations"],
+        summary: "Libérer la station (appelé par la station)",
+        description: "Efface l'étudiant, sa clé et le code en cours.",
+        security: [{ stationSecret: [] }],
+        responses: {
+          "204": { description: "Station libérée" },
+          "401": { description: "Station inconnue ou secret incorrect", content: jsonErreur },
+        },
+      },
+    },
+    "/etudiants/{id}/stations/lier": {
+      parameters: [paramRef("EtudiantId")],
+      post: {
+        tags: ["Stations"],
+        summary: "Lier la station du code à l'étudiant (appelé par le MCP)",
+        description:
+          "Le MCP envoie le code donné par l'étudiant et la clé API Open WebUI qu'il vient de créer pour lui. " +
+          "La clé est chiffrée (AES-256-GCM) avant d'être enregistrée. Après 5 codes faux : 429 pendant 10 minutes.",
+        requestBody: { required: true, content: { "application/json": { schema: ref("LierStation") } } },
+        responses: {
+          "200": {
+            description: "Station liée",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["station", "liee"],
+                  properties: { station: { type: "string", example: "station-01" }, liee: { type: "boolean", example: true } },
+                },
+              },
+            },
+          },
+          "400": { description: "Code invalide, expiré ou mal formé", content: jsonErreur },
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+          "429": { description: "Trop de codes faux", content: jsonErreur },
+          "503": { description: "Liaison désactivée (STATION_CLE_CHIFFREMENT manquant)", content: jsonErreur },
+        },
+      },
+    },
+    "/etudiants/{id}/stations": {
+      parameters: [paramRef("EtudiantId")],
+      delete: {
+        tags: ["Stations"],
+        summary: "Libérer toutes les stations de l'étudiant (appelé par le MCP)",
+        responses: {
+          "200": {
+            description: "Nombre de stations libérées",
+            content: {
+              "application/json": {
+                schema: { type: "object", required: ["deliees"], properties: { deliees: { type: "integer", example: 1 } } },
+              },
+            },
+          },
+          "401": repRef("NonAutorise"),
+          "403": repRef("Interdit"),
+        },
+      },
+    },
+
     "/cours": {
       get: {
         tags: ["Cours"],
@@ -458,9 +552,23 @@ export const openapiDocument: OpenAPIV3.Document = {
         scheme: "bearer",
         description: "Jeton « service » de la boucle automatique du MCP (variable BACKEND_SERVICE_TOKEN).",
       },
+      stationSecret: {
+        type: "apiKey",
+        in: "header",
+        name: "X-Station-Secret",
+        description: "Secret de la station Raspberry Pi (STATION_SECRET dans station.env), créé par `npm run station:creer -- <id>`.",
+      },
     },
 
     parameters: {
+      StationId: {
+        name: "station",
+        in: "path",
+        required: true,
+        description: "Identifiant de la station (STATION_ID dans station.env)",
+        schema: { type: "string", minLength: 1, maxLength: 50, pattern: "^[A-Za-z0-9_-]+$" },
+        example: "station-01",
+      },
       EtudiantId: {
         name: "id",
         in: "path",
@@ -514,6 +622,37 @@ export const openapiDocument: OpenAPIV3.Document = {
     },
 
     schemas: {
+      CodeStation: {
+        type: "object",
+        required: ["code", "valable_secondes"],
+        properties: {
+          code: { type: "string", pattern: "^\\d{6}$", example: "482913" },
+          valable_secondes: { type: "integer", example: 600 },
+        },
+      },
+      LiaisonStation: {
+        type: "object",
+        required: ["lie"],
+        properties: {
+          lie: { type: "boolean" },
+          code_en_attente: { type: "boolean", description: "Seulement si lie = false : un code valide attend l'étudiant" },
+          cle_api: { type: "string", description: "Seulement si lie = true : clé API Open WebUI de l'étudiant (SECRET)" },
+          etudiant: {
+            type: "object",
+            properties: { nom: { type: "string", nullable: true, example: "Alice" } },
+          },
+          liee_le: { type: "string", format: "date-time", nullable: true },
+        },
+      },
+      LierStation: {
+        type: "object",
+        required: ["code", "cle_api"],
+        properties: {
+          code: { type: "string", pattern: "^\\d{6}$", example: "482913" },
+          cle_api: { type: "string", minLength: 10, maxLength: 500, description: "Clé API Open WebUI de l'étudiant" },
+          nom: { type: "string", maxLength: 60, description: "Prénom affiché par la station", example: "Alice" },
+        },
+      },
       LienDashboard: {
         type: "object",
         required: ["url", "expire_a", "valable_secondes"],

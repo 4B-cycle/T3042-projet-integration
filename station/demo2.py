@@ -26,6 +26,14 @@ LED RGB :
   ROUGE clignote vite  = un problème
   ROUGE fixe           = station éteinte
 
+Deux modes, choisis à l'allumage : PRÉCÉDENT = sans compte, SUIVANT = avec compte
+(et garder MARCHE appuyé 3 s pour passer de l'un à l'autre en cours de route) :
+  - SANS COMPTE (par défaut) : la station utilise sa propre clé OPENWEBUI_CLE, comme avant
+  - AVEC COMPTE : la station affiche et dit un code à 6 chiffres ; l'étudiant le donne au tuteur sur le site,
+    et la station travaille avec SON compte (sa progression, ses lacunes, son agenda…)
+  Le mode avec compte demande STATION_BACKEND_URL, STATION_ID et STATION_SECRET dans station.env ;
+  STATION_MODE=libre ou STATION_MODE=compte saute la question du démarrage.
+
 Lancement (depuis le dossier station) :  python3 demo2.py
 """
 import os as _os, sys as _sys
@@ -41,7 +49,8 @@ import journal
 import lcd
 from haut_parleur import parler
 from micro import ouvrir_micro, fermer_micro, amplifier
-from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation
+from tuteur import transcrire, talk_to_tuteur, nouvelle_conversation, utiliser_cle, utiliser_cle_station
+import liaison
 
 # --- Réglages -----------------------------------------------------------------
 GPIO_PARLER = 10          # broche physique 19  (GPIO 17 et 12 HS ; SPI désactivé pour libérer la 10)
@@ -77,7 +86,7 @@ led = RGBLED(*GPIO_LED)                 # ajoute active_high=False si ta LED est
 blanche = PWMLED(GPIO_BLANCHE)
 buzzer = TonalBuzzer(GPIO_BUZZER)       # notes possibles : de A3 (grave) à A5 (aigu)
 bouton_parler = Button(GPIO_PARLER, bounce_time=0.05)
-bouton_marche = Button(GPIO_MARCHE, bounce_time=0.05)
+bouton_marche = Button(GPIO_MARCHE, bounce_time=0.05, hold_time=3)   # tenu 3 s = changer de mode
 bouton_suivant = Button(GPIO_SUIVANT, bounce_time=0.05)
 bouton_precedent = Button(GPIO_PRECEDENT, bounce_time=0.05)
 # bouton poussoir, branché comme les autres : une patte au GPIO 26, l'autre au GND
@@ -86,7 +95,23 @@ bouton_repeter = Button(GPIO_REPETER, bounce_time=0.05)
 # Les boutons déposent juste un « message » dans une file ; la boucle principale agit.
 evenements = queue.Queue()
 bouton_parler.when_pressed = lambda: evenements.put("parler")
-bouton_marche.when_pressed = lambda: evenements.put("marche")
+
+
+def marche_tenu():
+    """MARCHE gardé appuyé 3 s : on change de mode (et on n'éteint pas au relâchement)."""
+    etat["marche_tenu"] = True
+    evenements.put("delier")
+
+
+def marche_relache():
+    """Appui court sur MARCHE : allumer / éteindre (au relâchement, pour savoir si c'était un appui long)."""
+    if etat.pop("marche_tenu", False):
+        return
+    evenements.put("marche")
+
+
+bouton_marche.when_held = marche_tenu
+bouton_marche.when_released = marche_relache
 bouton_suivant.when_pressed = lambda: evenements.put("suivant")
 bouton_precedent.when_pressed = lambda: evenements.put("precedent")
 bouton_repeter.when_pressed = lambda: evenements.put("repeter")
@@ -108,6 +133,15 @@ etat = {
     "vitesse": 1,           # indice dans VITESSES (voix normale)
     "bouton_avant": False,  # état du bouton PARLER à la lecture précédente (pendant l'écoute)
     "volume": None,         # volume actuel en %, réglé par le potentiomètre
+    # liaison au compte de l'étudiant (modules/liaison.py)
+    "mode": "libre",        # "libre" (sans compte) ou "compte" (liée à un étudiant)
+    "choix_mode": False,    # la station attend PRÉCÉDENT (sans compte) ou SUIVANT (avec compte)
+    "choix_depuis": 0,      # depuis quand elle attend ce choix
+    "attente_liaison": False,  # la station affiche un code et attend que l'étudiant le donne
+    "code": None,           # code de liaison affiché
+    "code_expire": 0,       # moment où il faut redemander un code
+    "dernier_poll": 0,      # dernière question « suis-je liée ? » au backend
+    "nom": None,            # prénom de l'étudiant lié (pour « Bonjour Alice »)
 }
 
 JOURS = ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"]
@@ -327,6 +361,104 @@ def mettre_a_jour_ecran():
 
 
 # --- Allumer, éteindre, écouter ----------------------------------------------------------
+# --- Liaison au compte de l'étudiant ---------------------------------------------------
+def verifier_liaison():
+    """Demande au backend si la station est liée. True = oui (clé chargée), False = non, None = injoignable."""
+    try:
+        reponse = liaison.etat()
+    except liaison.ErreurLiaison as erreur:
+        journal.erreur("Liaison impossible", str(erreur))
+        return None
+    if reponse.get("lie"):
+        utiliser_cle(reponse["cle_api"])
+        etat["nom"] = (reponse.get("etudiant") or {}).get("nom")
+        return True
+    return False
+
+
+def annoncer_code():
+    """Écrit le code sur l'écran et le dit (chiffre par chiffre, 2 fois)."""
+    code = etat["code"]
+    lcd.afficher("Lier ta station :", "  Code : " + liaison.code_a_afficher(code), "Donne-le au tuteur", "sur le site")
+    a_dire = liaison.code_a_dire(code)
+    dire("Pour utiliser la station, donne ce code au tuteur, sur le site : " + a_dire + ". Je répète : " + a_dire + ".")
+
+
+def nouveau_code():
+    """Demande un code au backend, l'affiche et le dit. Si le backend ne répond pas, on réessaie plus tard."""
+    try:
+        code, duree = liaison.demander_code()
+    except liaison.ErreurLiaison as erreur:
+        journal.erreur("Code de liaison impossible", str(erreur))
+        lcd.afficher("Probleme :", "serveur injoignable", "Nouvel essai", "dans 30 secondes")
+        etat["code"] = None
+        etat["code_expire"] = time.time() + 30
+        return
+    etat["code"] = code
+    etat["code_expire"] = time.time() + duree - 10   # on change de code un peu avant qu'il expire
+    journal.etape("Code de liaison : " + liaison.code_a_afficher(code), journal.CYAN)
+    lumiere_led(VERT, (1.0, 1.0))                    # vert qui clignote lentement = j'attends le code
+    annoncer_code()
+
+
+def commencer_attente():
+    """La station n'est liée à personne : on affiche un code et on attend."""
+    utiliser_cle("")
+    nouvelle_conversation()
+    etat["nom"] = None
+    etat["accueil"] = False
+    etat["attente_liaison"] = True
+    etat["dernier_poll"] = 0
+    nouveau_code()
+
+
+def suivre_liaison():
+    """Appelée par la boucle pendant l'attente : toutes les 3 s, « suis-je liée ? »."""
+    if time.time() - etat["dernier_poll"] < 3:
+        return
+    etat["dernier_poll"] = time.time()
+    statut = verifier_liaison()
+    if statut:
+        etat["attente_liaison"] = False
+        journal.etape("● Station liée" + (" à " + etat["nom"] if etat["nom"] else ""), journal.VERT)
+        melodie(SON_PRETE)
+        flash(2)
+        bonjour = ("Bonjour " + etat["nom"] + " ! ") if etat["nom"] else "Bonjour ! "
+        ecran_pret()
+        dire(bonjour + "Ta station est liée à ton compte. Appuie sur Parler pour poser ta question.")
+        vider_evenements()
+    elif time.time() > etat["code_expire"]:
+        nouveau_code()
+
+
+def changer_mode():
+    """MARCHE tenu 3 s : sans compte -> avec compte (code affiché), ou avec compte -> sans compte (déliée)."""
+    if etat["mode"] == "libre":
+        if not liaison.active():
+            dire("Le mode avec compte n'est pas configuré sur cette station.")
+            return
+        etat["mode"] = "compte"
+        journal.etape("● Mode AVEC compte", journal.CYAN)
+        melodie(SON_PRETE)
+        dire("Mode avec ton compte.")
+        commencer_attente()
+        return
+    try:
+        liaison.delier()                       # on libère la station côté serveur (clé, code)
+    except liaison.ErreurLiaison as erreur:
+        journal.erreur("Déliaison impossible", str(erreur))
+    etat["mode"] = "libre"
+    etat["attente_liaison"] = False
+    etat["nom"] = None
+    utiliser_cle_station()
+    nouvelle_conversation()
+    journal.etape("● Mode SANS compte", journal.JAUNE)
+    melodie(SON_MICRO_FERME)
+    ecran_pret()
+    dire("Mode sans compte. La station n'utilise plus ton compte. Appuie sur Parler pour poser ta question.")
+    vider_evenements()
+
+
 def allumer():
     etat["allumee"] = True
     etat["pages"] = []
@@ -334,11 +466,48 @@ def allumer():
     lcd.afficher(NOM_AGENT, "", "Demarrage...")
     journal.etape("● Station allumée", journal.VERT)
     nouvelle_conversation()
+    mode = liaison.mode_demarrage()
+    if mode == "choix":
+        demander_mode()
+    else:
+        demarrer_mode(mode)
+    vider_evenements()
+
+
+def annoncer_choix():
+    lcd.afficher("Choisis ton mode :", "<- PRECEDENT :", "   sans compte", "-> SUIVANT : compte")
+    dire("Choisis ton mode. Bouton Précédent : sans compte. Bouton Suivant : avec ton compte.")
+
+
+def demander_mode():
+    """À l'allumage : la station demande sans compte (PRÉCÉDENT) ou avec compte (SUIVANT)."""
+    etat["choix_mode"] = True
+    etat["choix_depuis"] = time.time()
+    etat["accueil"] = False
+    lumiere_led(VERT, (0.5, 0.5))           # vert qui clignote = j'attends ton choix
+    melodie(SON_PRETE)
+    annoncer_choix()
+
+
+def demarrer_mode(mode):
+    """Démarre la station dans le mode choisi."""
+    etat["choix_mode"] = False
+    etat["mode"] = mode
+    bonjour = ""
+    if mode == "compte":
+        journal.etape("● Mode AVEC compte", journal.CYAN)
+        if not verifier_liaison():            # pas encore liée (ou serveur injoignable) : on affiche un code
+            melodie(SON_PRETE)
+            commencer_attente()
+            return
+        bonjour = ("Bonjour " + etat["nom"] + " ! ") if etat["nom"] else ""
+    else:
+        journal.etape("● Mode SANS compte", journal.CYAN)
+        utiliser_cle_station()
     ecran_pret()
     melodie(SON_PRETE)
     flash(1)
-    dire("La station est prête. Appuie sur le bouton Parler pour poser ta question.")
-    vider_evenements()
+    dire(bonjour + "La station est prête. Appuie sur le bouton Parler pour poser ta question.")
 
 
 def eteindre():
@@ -347,6 +516,8 @@ def eteindre():
         etat["micro"] = None
     etat["allumee"] = False
     etat["accueil"] = False
+    etat["attente_liaison"] = False
+    etat["choix_mode"] = False
     journal.etape("● Station éteinte", journal.ROUGE)
     journal.separateur()
     lumiere_led(ROUGE)
@@ -390,6 +561,18 @@ def probleme(message_ecran, message_voix):
     ecran_pret()
 
 
+def cle_refusee():
+    """Open WebUI refuse la clé (l'étudiant l'a supprimée ou a délié la station) : on revient au code."""
+    journal.erreur("Clé refusée par Open WebUI (401)", "la station n'est plus liée")
+    melodie(SON_ERREUR)
+    dire("La station n'est plus liée à ton compte. Je t'affiche un nouveau code.")
+    try:
+        liaison.delier()
+    except liaison.ErreurLiaison:
+        pass
+    commencer_attente()
+
+
 # --- Le cœur : question -> réponse ------------------------------------------------------
 def traiter_question():
     etat["accueil"] = False
@@ -399,6 +582,9 @@ def traiter_question():
     journal.etape("Transcription...", journal.VIOLET)
 
     question, code = transcrire(amplifier(FICHIER))
+    if code == 401 and etat["mode"] == "compte":
+        cle_refusee()
+        return
     if code != 200:
         journal.erreur("Transcription impossible (code " + str(code) + ")", question)
         probleme("transcription", "Je n'ai pas pu comprendre l'enregistrement. Réessaie dans une minute.")
@@ -417,6 +603,9 @@ def traiter_question():
     journal.etape("Le tuteur réfléchit...", journal.VIOLET)
     depart = time.time()
     reponse, code = talk_to_tuteur(question)
+    if code == 401 and etat["mode"] == "compte":
+        cle_refusee()
+        return
     if code != 200:
         journal.erreur("Tuteur injoignable (code " + str(code) + ")", reponse)
         probleme("serveur muet", "Le serveur ne répond pas. Réessaie dans une minute.")
@@ -492,6 +681,41 @@ def main():
         if time.time() - dernier_capteur > 1:          # capteurs : une fois par seconde
             lire_capteurs()
             dernier_capteur = time.time()
+
+        if evenement == "delier" and etat["allumee"] and not etat["parle"] and not etat["choix_mode"]:
+            if etat["micro"] is not None:
+                fermer_micro(etat["micro"])
+                etat["micro"] = None
+            changer_mode()
+            continue
+
+        # À l'allumage : la station attend le choix du mode (PRÉCÉDENT / SUIVANT).
+        if etat["choix_mode"] and etat["allumee"]:
+            if evenement == "precedent":
+                demarrer_mode("libre")
+                vider_evenements()
+            elif evenement == "suivant":
+                demarrer_mode("compte")
+                vider_evenements()
+            elif evenement == "repeter":
+                annoncer_choix()
+            elif evenement == "parler":
+                dire("Choisis d'abord ton mode : Précédent sans compte, Suivant avec ton compte.")
+            elif evenement is None and time.time() - etat["choix_depuis"] > 60:
+                dire("Pas de choix : je passe en mode sans compte.")
+                demarrer_mode("libre")
+            if evenement != "marche":
+                continue
+
+        # Station allumée mais pas encore liée : on attend le code, les autres boutons attendent aussi.
+        if etat["attente_liaison"] and etat["allumee"]:
+            suivre_liaison()
+            if evenement == "repeter" and etat["code"]:
+                annoncer_code()
+            elif evenement in ("parler", "suivant", "precedent"):
+                dire("Donne d'abord le code au tuteur, sur le site.")
+            if evenement != "marche":
+                continue
 
         if evenement == "fin_lecture":
             etat["parle"] = False

@@ -19,6 +19,7 @@ export const prismaMock = {
   cours: { findMany: vi.fn() },
   examen: { findMany: vi.fn(), findUnique: vi.fn() },
   matiere: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
+  station: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
 };
 
 /** Remet tous les espions à zéro (à appeler dans beforeEach). */

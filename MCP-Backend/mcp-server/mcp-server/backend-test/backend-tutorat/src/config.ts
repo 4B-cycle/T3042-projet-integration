@@ -24,6 +24,12 @@ const schema = z.object({
   AGENDA_HOTE_AUTORISE: z.string().default("moodle.ephec.be"),
   // Swagger UI sur /docs. Mettre "false" en production pour ne pas exposer la documentation.
   ENABLE_DOCS: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  // Clé (32 octets en hexadécimal = 64 caractères) qui chiffre les clés API des étudiants liées aux
+  // stations Raspberry Pi. Facultative : sans elle, les routes /stations répondent 503 et le reste marche.
+  STATION_CLE_CHIFFREMENT: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.string().regex(/^[0-9a-fA-F]{64}$/, "STATION_CLE_CHIFFREMENT doit faire 64 caractères hexadécimaux").optional(),
+  ),
 });
 
 // Les trois secrets doivent être différents : sinon un seul fuite donnerait accès à tout.

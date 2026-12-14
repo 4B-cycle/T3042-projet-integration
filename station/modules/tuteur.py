@@ -6,7 +6,21 @@ import requests
 load_dotenv(os.path.expanduser("~/station/station.env"))
 
 URL = os.environ["OPENWEBUI_URL"]
-CLE = os.environ["OPENWEBUI_CLE"]
+# Clé API utilisée pour parler au tuteur. Avec la liaison par code (modules/liaison.py), elle est
+# remplacée par celle de l'étudiant lié (utiliser_cle) ; sinon c'est celle de station.env.
+CLE = os.environ.get("OPENWEBUI_CLE", "")
+CLE_STATION = CLE   # la clé de la station elle-même (mode sans compte)
+
+
+def utiliser_cle(cle):
+    """Change la clé API (station liée à un autre étudiant, ou déliée avec une clé vide)."""
+    global CLE
+    CLE = cle or ""
+
+
+def utiliser_cle_station():
+    """Revient à la clé de la station (mode sans compte)."""
+    utiliser_cle(CLE_STATION)
 MODELE = os.environ["MODELE"]
 # HTTPS : vérifier le certificat du serveur ? (OPENWEBUI_VERIF_SSL=0 pour un certificat auto-signé)
 VERIF_SSL = os.environ.get("OPENWEBUI_VERIF_SSL", "1") != "0"
@@ -17,7 +31,15 @@ CONSIGNE = ("Tes réponses sont lues à voix haute par une petite station et aff
             "formules ; écris les unités en toutes lettres (volts, ohms...). "
             "La question vient d'une transcription vocale automatique : elle peut contenir des mots "
             "mal reconnus. Devine le terme d'électronique voulu (par exemple « zénaire » = Zener, "
-            "« loi d'homme » = loi d'Ohm) et réponds à la vraie question.")
+            "« loi d'homme » = loi d'Ohm) et réponds à la vraie question. "
+            "Si l'étudiant demande où il en est, sa progression, son dashboard, ses lacunes ou son agenda, "
+            "utilise tes outils (voir_progression, lister_difficultes, lister_rappels) et RÉSUME le résultat "
+            "en phrases. Ne donne JAMAIS de lien ni d'adresse web : la station ne peut pas les ouvrir.")
+
+# Outils d'Open WebUI à activer pour les questions de la station (progression, lacunes, agenda…).
+# Sur le site, l'interface les active toute seule ; par l'API, il faut parfois les demander.
+# Dans station.env : OPENWEBUI_TOOL_IDS=id1,id2   (vide = on laisse Open WebUI décider)
+TOOL_IDS = [i.strip() for i in os.environ.get("OPENWEBUI_TOOL_IDS", "").split(",") if i.strip()]
 
 # --- Corriger les mots d'électronique que la transcription reconnaît mal ----------------
 # À gauche : ce que la transcription écrit (expression régulière, majuscules ignorées).
@@ -56,6 +78,8 @@ def talk_to_tuteur(question):
     """Envoie la question au tuteur et renvoie (texte, code_http)."""
     historique.append({"role": "user", "content": question})
     donnees = {"model": MODELE, "messages": historique}
+    if TOOL_IDS:
+        donnees["tool_ids"] = TOOL_IDS
     entetes = {"Authorization": "Bearer " + CLE}
 
     try:

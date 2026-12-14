@@ -22,6 +22,7 @@ model Etudiant {
   agenda      Agenda?
   difficultes Difficulte[]
   resultats   Resultat[]
+  stations    Station[]
 
   @@map("etudiant")
 }
@@ -192,4 +193,25 @@ model Resultat {
 
   @@index([etudiantId, creeLe])
   @@map("resultat")
+}
+
+// Une station Raspberry Pi (interface vocale vers le tuteur). Elle s'authentifie avec SON secret
+// (fichier station.env, seule l'empreinte SHA-256 est gardée ici). Pour la lier à un étudiant :
+// la station affiche un code à 6 chiffres, l'étudiant le donne au tuteur dans Open WebUI, et le MCP
+// envoie ici le code + la clé API Open WebUI de l'étudiant. La station travaille ensuite avec cette clé.
+model Station {
+  id           String    @id // ex. "station-01", écrit dans station.env (STATION_ID)
+  secretHash   String    @map("secret_hash") // empreinte SHA-256 (hex) du secret de la station
+  etudiantId   Int?      @map("etudiant_id") // null = station libre
+  // Clé API Open WebUI de l'étudiant : SECRET, toujours CHIFFRÉE (AES-256-GCM, clé STATION_CLE_CHIFFREMENT).
+  cleApi       String?   @map("cle_api")
+  nomEtudiant  String?   @map("nom_etudiant") // prénom affiché / dit par la station (« Bonjour Paul »)
+  code         String?   @unique // code de liaison à 6 chiffres, valable 10 minutes
+  codeExpireLe DateTime? @map("code_expire_le")
+  lieeLe       DateTime? @map("liee_le")
+  creeLe       DateTime  @default(now()) @map("cree_le")
+  etudiant     Etudiant? @relation(fields: [etudiantId], references: [id], onDelete: SetNull)
+
+  @@index([etudiantId])
+  @@map("station")
 }
