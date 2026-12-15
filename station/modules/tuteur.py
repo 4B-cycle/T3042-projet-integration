@@ -32,9 +32,13 @@ CONSIGNE = ("Tes réponses sont lues à voix haute par une petite station et aff
             "La question vient d'une transcription vocale automatique : elle peut contenir des mots "
             "mal reconnus. Devine le terme d'électronique voulu (par exemple « zénaire » = Zener, "
             "« loi d'homme » = loi d'Ohm) et réponds à la vraie question. "
-            "Si l'étudiant demande où il en est, sa progression, son dashboard, ses lacunes ou son agenda, "
-            "utilise tes outils (voir_progression, lister_difficultes, lister_rappels) et RÉSUME le résultat "
-            "en phrases. Ne donne JAMAIS de lien ni d'adresse web : la station ne peut pas les ouvrir.")
+            "Si l'étudiant demande où il en est, sa progression, son dashboard ou ce qu'il doit réviser, "
+            "appelle l'outil voir_progression (et lister_difficultes pour ses lacunes). "
+            "S'il demande ses deadlines, échéances, examens, devoirs, son agenda ou ses rappels, "
+            "appelle l'outil lister_rappels. Puis RÉSUME le résultat en phrases, avec les vrais chiffres "
+            "et les vraies dates. N'utilise JAMAIS l'outil voir_dashboard et ne dis jamais d'aller sur "
+            "le dashboard ou le site : la station ne peut pas ouvrir de lien, c'est TOI qui dois lire "
+            "les données et les dire.")
 
 # Outils d'Open WebUI à activer pour les questions de la station (progression, lacunes, agenda…).
 # Sur le site, l'interface les active toute seule ; par l'API, il faut parfois les demander.
