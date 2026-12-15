@@ -40,8 +40,8 @@ Configuration (variables d'environnement)
 
 # --- Imports -----------------------------------------------------------------
 
-import asyncio  # lancer la boucle automatique en tâche de fond
-import base64  # décoder le contenu du JWT d'identité
+import asyncio  
+import base64  
 import json  # lire le contenu du JWT (c'est du JSON)
 import logging  # journaliser les erreurs techniques sans exposer les secrets
 import os  # lire les variables d'environnement (os.getenv)
