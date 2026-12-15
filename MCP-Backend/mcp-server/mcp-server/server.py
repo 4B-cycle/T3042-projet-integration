@@ -40,21 +40,21 @@ Configuration (variables d'environnement)
 
 # --- Imports -----------------------------------------------------------------
 
-import asyncio  
-import base64  
-import json  # lire le contenu du JWT (c'est du JSON)
-import logging  # journaliser les erreurs techniques sans exposer les secrets
-import os  # lire les variables d'environnement (os.getenv)
-import re  # vérifier qu'un identifiant d'étudiant ne contient que des caractères sûrs
-import secrets  # générer un nom de sujet ntfy impossible à deviner
-from contextlib import asynccontextmanager  # pour écrire le "lifespan" (démarrage / arrêt du serveur)
-from datetime import date, datetime, timedelta  # vérifier et comparer les dates
-from typing import NamedTuple  # petite structure "id + jeton" pour l'étudiant identifié
-from urllib.parse import urljoin, urlparse  # résoudre et vérifier les URL de redirection
+import asyncio
+import base64
+import json
+import logging
+import os
+import re
+import secrets
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from typing import NamedTuple
+from urllib.parse import urljoin, urlparse
 
-import httpx  # client HTTPX standard pour Moodle, le backend et ntfy
-from icalendar import Calendar  # lire le format iCal (.ics) du calendrier Moodle
-from mcp.server.mcpserver import Context, MCPServer  # MCPServer = le serveur, Context = infos sur la requête en cours
+import httpx
+from icalendar import Calendar
+from mcp.server.mcpserver import Context, MCPServer
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -64,8 +64,6 @@ logger = logging.getLogger("ai-student-assistant")
 
 # --- Configuration -----------------------------------------------------------
 
-# Adresse du Backend API. On la lit dans l'environnement pour pouvoir changer
-# de machine (PC local, serveur de l'école…) sans modifier le code.
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8001")
 
 # Jeton "étudiant" : prouve au backend que l'appel vient bien de nous. Il est TOUJOURS envoyé avec
@@ -81,8 +79,7 @@ MCP_HOST = os.getenv("MCP_HOST", "0.0.0.0")
 
 # Port d'écoute. Configurable car Windows réserve parfois des plages de ports
 # (Hyper-V, WSL, Docker) : voir "netsh interface ipv4 show excludedportrange protocol=tcp".
-# int(...) : os.getenv renvoie toujours du texte, or le port doit être un nombre.
-MCP_PORT = int(os.getenv("MCP_PORT", "8200"))  # 8000 est dans une plage réservée par Windows sur ce PC
+MCP_PORT = int(os.getenv("MCP_PORT", "8200"))
 
 # En-tête HTTP qui porte l'identité de l'utilisateur connecté, signée par Open WebUI (JWT).
 # Côté Open WebUI il faut : ENABLE_FORWARD_USER_INFO_HEADERS=true  ET  FORWARD_USER_INFO_HEADER_JWT_SECRET=<secret>
@@ -92,10 +89,8 @@ ENTETE_JWT = os.getenv("OPENWEBUI_JWT_HEADER", "X-OpenWebUI-User-Jwt").lower()
 # Identifiants acceptés : mêmes caractères que le backend (évite de glisser un "/" dans une URL).
 ID_VALIDE = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
-# Rappels automatiques (voir l'explication en haut du fichier).
 AGENDA_SYNC_MINUTES = int(os.getenv("AGENDA_SYNC_MINUTES", "15"))
 # Paliers de notification, du plus grand au plus petit : [72, 24, 2].
-# split(",") découpe le texte "72,24,2" en morceaux, int() les transforme en nombres.
 RAPPEL_PALIERS_HEURES = sorted((int(h) for h in os.getenv("RAPPEL_PALIERS_HEURES", "72,24,2").split(",")), reverse=True)
 NTFY_URL = os.getenv("NTFY_URL", "https://ntfy.sh")
 
@@ -116,7 +111,7 @@ HEURE_JOURNEE_ENTIERE = 8
 OPENWEBUI_URL = os.getenv("OPENWEBUI_URL", "http://localhost:3000").rstrip("/")
 # Calendrier dédié créé chez l'étudiant : on n'écrit JAMAIS dans ses autres calendriers.
 CALENDRIER_MOODLE_NOM = "Moodle EPHEC"
-CALENDRIER_MOODLE_COULEUR = "#f98012"  # orange Moodle
+CALENDRIER_MOODLE_COULEUR = "#f98012"
 DUREE_EVENEMENT_MINUTES = 30  # une échéance Moodle n'a pas de durée : on affiche un petit bloc
 
 # --- Fonctions utilitaires (ce ne sont PAS des outils : pas de @mcp.tool) -----
@@ -129,7 +124,6 @@ class Identite(NamedTuple):
     jeton: str  # le JWT complet, renvoyé tel quel au backend qui en vérifie la signature
 
 
-# Message renvoyé au LLM (et donc à l'étudiant) quand l'identité manque.
 SANS_IDENTITE = (
     "Impossible d'identifier l'étudiant : Open WebUI n'a pas envoyé son identité signée. "
     "Il faut activer ENABLE_FORWARD_USER_INFO_HEADERS et FORWARD_USER_INFO_HEADER_JWT_SECRET côté Open WebUI."
@@ -145,10 +139,10 @@ def identite_courante(ctx: Context) -> Identite | None:
     Ici on lit seulement le contenu du JWT, sans vérifier la signature : c'est le backend qui la
     vérifie à chaque appel. Un JWT falsifié est donc refusé (401) avant d'avoir pu servir à quoi que ce soit.
     """
-    requete_http = ctx.request_context.request  # la requête HTTP reçue (None si le transport n'est pas HTTP)
+    requete_http = ctx.request_context.request
     if requete_http is None:
         return None
-    jeton = requete_http.headers.get(ENTETE_JWT)  # None si Open WebUI ne l'envoie pas
+    jeton = requete_http.headers.get(ENTETE_JWT)
     if not jeton:
         return None
     try:
@@ -183,14 +177,12 @@ async def appeler_backend(methode: str, chemin: str, *, identite: Identite | Non
         # Boucle automatique : jeton "service", limité par le backend à /agendas et aux rappels.
         entetes = {"Authorization": f"Bearer {BACKEND_SERVICE_TOKEN}"}
     try:
-        # "async with" ouvre le client puis le ferme proprement à la fin du bloc.
-        # timeout=10 : on n'attend pas plus de 10 s un backend qui ne répond pas.
         async with httpx.AsyncClient(base_url=BACKEND_URL, headers=entetes, timeout=10) as client:
-            reponse = await client.request(methode, chemin, **options)  # envoie la requête et attend la réponse
+            reponse = await client.request(methode, chemin, **options)
     except httpx.HTTPError as erreur:  # backend éteint, mauvaise adresse, délai dépassé…
         logger.warning("Backend inaccessible (%s %s) : %s", methode, chemin, type(erreur).__name__)
         return f"Le serveur de données est injoignable ({type(erreur).__name__})."
-    if reponse.status_code == 404:  # la ressource demandée n'existe pas
+    if reponse.status_code == 404:
         return "Élément introuvable."
     if reponse.status_code == 401:  # jeton incorrect, ou JWT d'identité manquant / expiré (valable 5 minutes)
         return "Le serveur de données n'a pas pu confirmer l'identité de l'étudiant (session expirée ?). Réessaie."
@@ -202,7 +194,7 @@ async def appeler_backend(methode: str, chemin: str, *, identite: Identite | Non
     if not reponse.content:  # ex. un DELETE qui répond 204 sans contenu
         return {}
     try:
-        return reponse.json()  # transforme le texte JSON en dict / list Python
+        return reponse.json()
     except ValueError:
         logger.error("Réponse JSON invalide du backend (%s %s, HTTP %s)", methode, chemin, reponse.status_code)
         return "Le serveur de données a renvoyé une réponse illisible."
@@ -553,10 +545,10 @@ async def notifier_rappels_proches(etudiant_id: str, sujet_ntfy: str) -> None:
     for rappel in rappels:
         echeance = datetime.fromisoformat(rappel["date_heure"])
         heures_restantes = (echeance - maintenant).total_seconds() / 3600
-        if heures_restantes < 0:  # échéance passée
+        if heures_restantes < 0:
             continue
         atteints = [p for p in RAPPEL_PALIERS_HEURES if heures_restantes <= p]  # ex. reste 20 h -> [72, 24]
-        if not atteints:  # encore trop loin
+        if not atteints:
             continue
         palier = min(atteints)  # le plus proche de l'échéance : 24. Si on a raté 72 (serveur éteint), on n'envoie que 24.
         deja = rappel.get("palier_notifie")
@@ -585,7 +577,7 @@ async def boucle_automatique() -> None:
                     await synchroniser_agenda(agenda["etudiant_id"], agenda["url_ical"], None)
                     await notifier_rappels_proches(agenda["etudiant_id"], agenda["sujet_ntfy"])
                 except Exception as erreur:
-                    print(f"[boucle] étudiant {agenda.get('etudiant_id')} : {erreur!r}")  # visible dans le terminal
+                    print(f"[boucle] étudiant {agenda.get('etudiant_id')} : {erreur!r}")
         await asyncio.sleep(AGENDA_SYNC_MINUTES * 60)  # attend sans bloquer les outils pendant ce temps
 
 
@@ -645,22 +637,22 @@ async def creer_rappel(titre: str, date_heure: str, ctx: Context) -> str:
         titre: ce dont il faut se souvenir, ex. "Examen de réseau".
         date_heure: date et heure au format AAAA-MM-JJ HH:MM, ex. "2026-10-25 14:00".
     """
-    identite = identite_courante(ctx)  # qui parle ? (None = Open WebUI n'a pas envoyé d'identité signée)
+    identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
     try:
-        moment = datetime.fromisoformat(date_heure)  # vérifie que la date est lisible
+        moment = datetime.fromisoformat(date_heure)
     except ValueError:  # ex. le LLM a écrit "vendredi 14h"
-        return "Date invalide : utilise le format AAAA-MM-JJ HH:MM."  # le LLM pourra réessayer
+        return "Date invalide : utilise le format AAAA-MM-JJ HH:MM."
     maintenant = datetime.now()  # la vraie date, celle de la machine (le LLM, lui, ne la connaît pas)
     if moment < maintenant:  # date passée : le LLM a sans doute deviné une mauvaise année
         # On lui donne la date du jour dans le message pour qu'il recalcule et réessaie tout seul.
         return f"Cette date est déjà passée : nous sommes le {maintenant:%Y-%m-%d %H:%M}. Recalcule la date et réessaie."
     resultat = await appeler_backend(
-        "POST",  # POST = créer une nouvelle ressource
-        f"/etudiants/{identite.id}/rappels",  # les rappels de CET étudiant
-        identite=identite,  # le backend vérifie que l'id de l'URL est bien celui de l'étudiant identifié
-        json={"titre": titre, "date_heure": moment.isoformat(" ", "minutes")},  # corps envoyé, date normalisée
+        "POST",
+        f"/etudiants/{identite.id}/rappels",
+        identite=identite,
+        json={"titre": titre, "date_heure": moment.isoformat(" ", "minutes")},
     )
     if isinstance(resultat, str):  # appeler_backend renvoie une str seulement en cas d'erreur
         return resultat
@@ -679,18 +671,17 @@ async def lister_rappels(ctx: Context) -> str:
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
-    rappels = await appeler_backend("GET", f"/etudiants/{identite.id}/rappels", identite=identite)  # GET = lire
-    if isinstance(rappels, str):  # erreur
+    rappels = await appeler_backend("GET", f"/etudiants/{identite.id}/rappels", identite=identite)
+    if isinstance(rappels, str):
         return rappels
     # Au passage, on tient à jour le calendrier Open WebUI « Moodle EPHEC » (s'il y a des événements Moodle).
     if any(r.get("uid_externe") for r in rappels):
         bilan_calendrier = await copier_moodle_dans_calendrier(identite, jeton_session_openwebui(ctx))
         if bilan_calendrier.startswith("Calendrier Open WebUI non"):
             logger.warning(bilan_calendrier)  # on n'encombre pas la réponse : la liste reste l'essentiel
-    if not rappels:  # liste vide
+    if not rappels:
         return "Aucun rappel enregistré."
     rappels.sort(key=lambda r: r["date_heure"])  # format AAAA-MM-JJ : l'ordre alphabétique = l'ordre chronologique
-    # Une ligne par rappel : court et facile à relire pour le LLM.
     # On indique l'origine : un rappel venu de Moodle reviendra s'il est supprimé ici mais pas dans Moodle.
     return "\n".join(
         f"n°{r['id']} – {r['date_heure']} – {r['titre']}" + (" (Moodle)" if r.get("uid_externe") else "")
@@ -760,7 +751,7 @@ async def connecter_moodle(url_ical: str, ctx: Context) -> str:
     )
 
     resultat = await appeler_backend("PUT", chemin, identite=identite, json={"url_ical": url_ical, "sujet_ntfy": sujet_ntfy})
-    if isinstance(resultat, str):  # erreur
+    if isinstance(resultat, str):
         return resultat
     bilan = await synchroniser_agenda(identite.id, url_ical, identite)  # première synchro tout de suite
     if bilan.startswith((
@@ -815,15 +806,15 @@ async def proposer_exercice(matiere: str, ctx: Context, niveau: int | None = Non
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
-    parametres = {"matiere": matiere}  # paramètres ajoutés à l'URL : ?matiere=...
-    if niveau is not None:  # on n'envoie le niveau que s'il a été donné
+    parametres = {"matiere": matiere}
+    if niveau is not None:
         parametres["niveau"] = niveau
     exercices = await appeler_backend(
         "GET", f"/etudiants/{identite.id}/exercices", identite=identite, params=parametres
     )
-    if isinstance(exercices, str):  # erreur
+    if isinstance(exercices, str):
         return exercices
-    if not exercices:  # aucun exercice dans cette matière
+    if not exercices:
         return f"Aucun exercice disponible en {matiere}."
     exercice = exercices[0]  # on en propose un seul à la fois, c'est plus pédagogique
     return f"Exercice n°{exercice['id']} ({exercice['matiere']}, niveau {exercice['niveau']}) :\n{exercice['enonce']}"
@@ -846,7 +837,7 @@ async def enregistrer_difficulte(matiere: str, notion: str, ctx: Context) -> str
     resultat = await appeler_backend(
         "POST", f"/etudiants/{identite.id}/difficultes", identite=identite, json={"matiere": matiere, "notion": notion}
     )
-    if isinstance(resultat, str):  # erreur
+    if isinstance(resultat, str):
         return resultat
     return f"Difficulté enregistrée : {notion} ({matiere})."
 
@@ -858,11 +849,11 @@ async def lister_difficultes(ctx: Context) -> str:
     if identite is None:
         return SANS_IDENTITE
     difficultes = await appeler_backend("GET", f"/etudiants/{identite.id}/difficultes", identite=identite)
-    if isinstance(difficultes, str):  # erreur
+    if isinstance(difficultes, str):
         return difficultes
-    if not difficultes:  # liste vide
+    if not difficultes:
         return "Aucune difficulté enregistrée."
-    return "\n".join(f"- {d['matiere']} : {d['notion']}" for d in difficultes)  # une ligne par difficulté
+    return "\n".join(f"- {d['matiere']} : {d['notion']}" for d in difficultes)
 
 
 @mcp.tool()
@@ -881,7 +872,7 @@ async def enregistrer_resultat(id_exercice: int, reussi: bool, ctx: Context, sco
     if identite is None:
         return SANS_IDENTITE
     corps = {"exercice_id": id_exercice, "reussi": reussi}
-    if score is not None:  # on n'envoie le score que s'il a été donné
+    if score is not None:
         corps["score"] = score
     resultat = await appeler_backend("POST", f"/etudiants/{identite.id}/resultats", identite=identite, json=corps)
     if isinstance(resultat, str):  # erreur (dont "Élément introuvable." si l'exercice n'existe pas)
@@ -899,9 +890,9 @@ async def voir_progression(ctx: Context) -> str:
     if identite is None:
         return SANS_IDENTITE
     bilan = await appeler_backend("GET", f"/etudiants/{identite.id}/progression", identite=identite)
-    if isinstance(bilan, str):  # erreur
+    if isinstance(bilan, str):
         return bilan
-    if not bilan["par_matiere"]:  # aucun résultat enregistré
+    if not bilan["par_matiere"]:
         return "Aucun résultat enregistré pour l'instant."
     lignes = [
         f"- {m['matiere']} : {m['reussies']} réussi(s) sur {m['tentatives']} ({m['taux_reussite']} %)"
@@ -926,7 +917,7 @@ async def voir_dashboard(ctx: Context) -> str:
         return SANS_IDENTITE
     # Seulement le lien : la progression détaillée est affichée sur la page du dashboard.
     lien = await appeler_backend("POST", f"/etudiants/{identite.id}/dashboard/lien", identite=identite)
-    if isinstance(lien, str):  # erreur : on la transmet telle quelle
+    if isinstance(lien, str):
         return f"Le dashboard n'est pas disponible pour le moment : {lien}"
     minutes = lien["valable_secondes"] // 60
     return (
@@ -1033,13 +1024,13 @@ async def chercher_cours(recherche: str, ctx: Context, matiere: str | None = Non
     identite = identite_courante(ctx)
     if identite is None:
         return SANS_IDENTITE
-    parametres = {"recherche": recherche}  # ?recherche=...
-    if matiere:  # on ajoute le filtre seulement s'il est donné
+    parametres = {"recherche": recherche}
+    if matiere:
         parametres["matiere"] = matiere
     cours = await appeler_backend("GET", "/cours", identite=identite, params=parametres)
-    if isinstance(cours, str):  # erreur
+    if isinstance(cours, str):
         return cours
-    if not cours:  # rien trouvé
+    if not cours:
         return f"Aucun cours trouvé pour « {recherche} »."
     return "\n".join(f"- [{c['matiere']}] {c['titre']} : {c['resume']}" for c in cours[:5])  # 5 max pour rester court
 
@@ -1075,10 +1066,9 @@ async def diagnostic_identite(ctx: Context) -> str:
 
 # --- Lancement ---------------------------------------------------------------
 
-if __name__ == "__main__":  # vrai seulement si on lance "python server.py" (pas si on importe le fichier)
+if __name__ == "__main__":
     # "streamable-http" : le serveur est accessible par HTTP sur /mcp,
     # pour pouvoir tourner sur une autre machine que l'orchestrateur.
-    # host="0.0.0.0" : écoute sur toutes les interfaces (Docker, Tailscale…).
     # Sans ces deux jetons le backend répondrait 401 à chaque appel : mieux vaut le dire tout de suite.
     if not BACKEND_TOKEN or not BACKEND_SERVICE_TOKEN:
         print("ATTENTION : BACKEND_TOKEN et BACKEND_SERVICE_TOKEN doivent être définis (mêmes valeurs que dans le .env du backend).")
