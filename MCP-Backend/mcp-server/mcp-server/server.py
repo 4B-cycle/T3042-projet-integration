@@ -22,45 +22,7 @@ Une boucle tourne en fond, même quand personne ne parle à l'assistant :
 L'étudiant obtient son URL sur https://moodle.ephec.be/calendar/export.php :
 « Tous les événements » + « Les 60 prochains jours » -> bouton « URL du calendrier ».
 
-Routes du Backend API utilisées (PROPOSITION à valider avec le backend)
-------------------------------------------------------------------------
-    GET    /etudiants/{id}/rappels                    -> liste de rappels
-    POST   /etudiants/{id}/rappels                    <- {"titre", "date_heure", "uid_externe"?}
-    PATCH  /etudiants/{id}/rappels/{id_rappel}        <- champs à modifier, ex. {"palier_notifie": 24}
-    DELETE /etudiants/{id}/rappels/{id_rappel}
-    GET    /etudiants/{id}/agenda                     -> agenda (404 si pas encore connecté)
-    PUT    /etudiants/{id}/agenda                     <- {"url_ical", "sujet_ntfy"}
-    GET    /agendas                                   -> agendas de TOUS les étudiants (pour la boucle)
-    GET    /etudiants/{id}/exercices?matiere=&niveau= -> liste d'exercices
-    GET    /etudiants/{id}/difficultes                -> liste de difficultés
-    POST   /etudiants/{id}/difficultes                <- {"matiere", "notion"}
-    POST   /etudiants/{id}/resultats                  <- {"exercice_id", "reussi", "score"?}
-    GET    /etudiants/{id}/progression                -> bilan par matière
-    GET    /cours?recherche=&matiere=                 -> liste de cours
-    GET    /circuits                                  -> liste des exercices de circuits électroniques
-    POST   /etudiants/{id}/circuits/{id_exercice}/lien -> lien signé vers l'atelier électronique
 
-Qui est l'étudiant ? (authentification)
----------------------------------------
-Open WebUI signe l'identité de l'utilisateur connecté dans un JWT (en-tête X-OpenWebUI-User-Jwt).
-Ce serveur ne vérifie PAS la signature : il lit seulement l'identifiant (champ "sub") pour construire
-les URL, puis renvoie le JWT tel quel au backend, qui vérifie la signature et refuse (401 / 403)
-tout accès aux données d'un autre étudiant. Deux jetons existent :
-    - BACKEND_TOKEN + JWT de l'étudiant : appels faits au nom d'un étudiant (les outils du chat)
-    - BACKEND_SERVICE_TOKEN             : boucle automatique seulement (Moodle + notifications)
-
-Format JSON attendu en retour :
-    rappel     : {"id": 1, "titre": "...", "date_heure": "2026-10-30 14:00",
-                  "uid_externe": null, "palier_notifie": null}
-                  (uid_externe = identifiant de l'événement Moodle, null si créé à la main)
-                  (palier_notifie = dernier palier envoyé, en heures, null si aucun)
-    agenda     : {"etudiant_id": "1", "url_ical": "https://moodle.ephec.be/calendar/export_execute.php?...", "sujet_ntfy": "aisa-..."}
-    exercice   : {"id": 1, "matiere": "...", "niveau": 2, "enonce": "..."}
-    difficulte : {"matiere": "...", "notion": "..."}
-    cours      : {"id": 1, "titre": "...", "matiere": "...", "resume": "..."}
-    resultat   : {"id": 7, "exercice_id": 3, "reussi": true, "score": 80}
-    progression: {"total_tentatives": 8, "par_matiere": [{"matiere": "réseau", "tentatives": 8,
-                  "reussies": 6, "taux_reussite": 75, "derniere_tentative": "2026-11-05T10:00:00.000Z"}]}
 
 Configuration (variables d'environnement)
 -----------------------------------------
