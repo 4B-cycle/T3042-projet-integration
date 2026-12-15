@@ -425,37 +425,35 @@ def suivre_liaison():
         flash(2)
         bonjour = ("Bonjour " + etat["nom"] + " ! ") if etat["nom"] else "Bonjour ! "
         ecran_pret()
-        dire(bonjour + "Ta station est liée à ton compte. Appuie sur Parler pour poser ta question.")
+        dire(bonjour + "Ta station est liée à ton compte. Appuie sur Parler pour poser ta question. "
+             "Pour te déconnecter, garde le bouton Marche appuyé 3 secondes.")
         vider_evenements()
     elif time.time() > etat["code_expire"]:
         nouveau_code()
 
 
 def changer_mode():
-    """MARCHE tenu 3 s : sans compte -> avec compte (code affiché), ou avec compte -> sans compte (déliée)."""
-    if etat["mode"] == "libre":
-        if not liaison.active():
-            dire("Le mode avec compte n'est pas configuré sur cette station.")
-            return
-        etat["mode"] = "compte"
-        journal.etape("● Mode AVEC compte", journal.CYAN)
-        melodie(SON_PRETE)
-        dire("Mode avec ton compte.")
-        commencer_attente()
-        return
-    try:
-        liaison.delier()                       # on libère la station côté serveur (clé, code)
-    except liaison.ErreurLiaison as erreur:
-        journal.erreur("Déliaison impossible", str(erreur))
+    """MARCHE tenu 3 s : on se déconnecte du compte (s'il y en a un) et on revient au choix du mode.
+    Ensuite : PRÉCÉDENT = sans compte, SUIVANT = avec compte (nouveau code -> on peut prendre un autre compte)."""
+    if etat["mode"] == "compte" or etat["attente_liaison"]:
+        try:
+            liaison.delier()                   # on libère la station côté serveur (clé, code)
+        except liaison.ErreurLiaison as erreur:
+            journal.erreur("Déliaison impossible", str(erreur))
+        journal.etape("● Compte déconnecté", journal.JAUNE)
+        dire("Tu es déconnecté de ton compte.")
     etat["mode"] = "libre"
     etat["attente_liaison"] = False
+    etat["code"] = None
     etat["nom"] = None
     utiliser_cle_station()
     nouvelle_conversation()
-    journal.etape("● Mode SANS compte", journal.JAUNE)
-    melodie(SON_MICRO_FERME)
-    ecran_pret()
-    dire("Mode sans compte. La station n'utilise plus ton compte. Appuie sur Parler pour poser ta question.")
+    if not liaison.active():
+        ecran_pret()
+        dire("Le mode avec compte n'est pas configuré sur cette station. Je reste en mode sans compte.")
+        vider_evenements()
+        return
+    demander_mode()
     vider_evenements()
 
 
@@ -501,6 +499,7 @@ def demarrer_mode(mode):
             commencer_attente()
             return
         bonjour = ("Bonjour " + etat["nom"] + " ! ") if etat["nom"] else ""
+        bonjour += "Pour changer de compte, garde le bouton Marche appuyé 3 secondes. "
     else:
         journal.etape("● Mode SANS compte", journal.CYAN)
         utiliser_cle_station()
