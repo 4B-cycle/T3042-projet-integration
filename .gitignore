@@ -7,5 +7,13 @@ dist/
 build/
 /src/generated/
 
+# Configuration confidentielle du déploiement
+.env.*
+!.env.example
+*.pem
+*.key
+backups/
+config-*.json
+
 # programme compilé sur le Pi
 station/modules/micro_pio

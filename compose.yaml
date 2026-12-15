@@ -1,0 +1,89 @@
+name: assistant-etudiant
+
+services:
+
+  # Base de données PostgreSQL
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tutorat
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe requis}
+      POSTGRES_DB: tutorat
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tutorat -d tutorat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backend API
+  backend:
+    build:
+      context: ./MCP-Backend/mcp-server/mcp-server/backend-test/backend-tutorat
+    image: assistant-backend:1.0
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 8001
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://tutorat:${POSTGRES_PASSWORD}@db:5432/tutorat
+      BACKEND_TOKEN: ${BACKEND_TOKEN:?Secret requis}
+      BACKEND_SERVICE_TOKEN: ${BACKEND_SERVICE_TOKEN:?Secret requis}
+      OPENWEBUI_JWT_SECRET: ${OPENWEBUI_JWT_SECRET:?Secret requis}
+      DASHBOARD_URL_PUBLIQUE: ${DASHBOARD_URL_PUBLIQUE}
+      ENABLE_DOCS: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - npx prisma migrate deploy && exec node dist/server.js
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Serveur MCP
+  mcp:
+    build:
+      context: ./MCP-Backend/mcp-server/mcp-server
+    image: assistant-mcp:1.0
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8001
+      BACKEND_TOKEN: ${BACKEND_TOKEN}
+      BACKEND_SERVICE_TOKEN: ${BACKEND_SERVICE_TOKEN}
+      OPENWEBUI_URL: http://open-webui:8080
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: 8200
+      AGENDA_SYNC_MINUTES: 15
+      RAPPEL_PALIERS_HEURES: "72,24,2"
+      NTFY_URL: https://ntfy.sh
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  # Interface Open WebUI
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.12.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:8080"
+    environment:
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?Secret requis}
+      ENABLE_FORWARD_USER_INFO_HEADERS: "true"
+      FORWARD_USER_INFO_HEADER_JWT_SECRET: ${OPENWEBUI_JWT_SECRET}
+      ENABLE_OLLAMA_API: "false"
+    volumes:
+      - webui-data:/app/backend/data
+    depends_on:
+      - mcp
+
+volumes:
+  db-data:
+  webui-data:
