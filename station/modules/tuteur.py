@@ -89,6 +89,9 @@ def talk_to_tuteur(question):
     donnees = {"model": MODELE, "messages": historique}
     if TOOL_IDS:
         donnees["tool_ids"] = TOOL_IDS
+        # Mode « legacy » : Open WebUI lance lui-même les outils (progression, Moodle…) puis renvoie
+        # la réponse finale. En mode « natif » par l'API, il renverrait juste les appels d'outils, sans texte.
+        donnees["params"] = {"function_calling": "legacy"}
     entetes = {"Authorization": "Bearer " + CLE}
 
     try:
@@ -100,7 +103,10 @@ def talk_to_tuteur(question):
         return "Serveur injoignable : " + str(erreur), 0
 
     if reponse.status_code == 200:
-        texte = reponse.json()["choices"][0]["message"]["content"]
+        texte = (reponse.json()["choices"][0]["message"].get("content") or "").strip()
+        if not texte:                        # réponse vide : on ne la garde pas (sinon la suite plante)
+            historique.pop()
+            return "Je n'ai pas réussi à répondre. Repose ta question, s'il te plaît.", 200
         historique.append({"role": "assistant", "content": texte})
         return texte, 200
     historique.pop()
