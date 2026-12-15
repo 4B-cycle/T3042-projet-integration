@@ -34,8 +34,11 @@ CONSIGNE = ("Tes réponses sont lues à voix haute par une petite station et aff
             "« loi d'homme » = loi d'Ohm) et réponds à la vraie question. "
             "Si l'étudiant demande où il en est, sa progression, son dashboard ou ce qu'il doit réviser, "
             "appelle l'outil voir_progression (et lister_difficultes pour ses lacunes). "
-            "S'il demande ses deadlines, échéances, examens, devoirs, son agenda ou ses rappels, "
-            "appelle l'outil lister_rappels. Puis RÉSUME le résultat en phrases, avec les vrais chiffres "
+            "S'il demande ses deadlines, échéances, examens, devoirs, son agenda, ses rappels ou Moodle, "
+            "appelle l'outil lister_rappels : il contient aussi les événements Moodle, marqués « (Moodle) ». "
+            "Donne d'abord les plus proches. N'INVENTE JAMAIS de date ni de deadline : si l'outil ne renvoie "
+            "rien, dis que tu ne trouves aucune échéance et que le calendrier Moodle n'est peut-être pas "
+            "encore connecté sur le site. Puis RÉSUME le résultat en phrases, avec les vrais chiffres "
             "et les vraies dates. N'utilise JAMAIS l'outil voir_dashboard et ne dis jamais d'aller sur "
             "le dashboard ou le site : la station ne peut pas ouvrir de lien, c'est TOI qui dois lire "
             "les données et les dire.")
@@ -43,7 +46,9 @@ CONSIGNE = ("Tes réponses sont lues à voix haute par une petite station et aff
 # Outils d'Open WebUI à activer pour les questions de la station (progression, lacunes, agenda…).
 # Sur le site, l'interface les active toute seule ; par l'API, il faut parfois les demander.
 # Dans station.env : OPENWEBUI_TOOL_IDS=id1,id2   (vide = on laisse Open WebUI décider)
-TOOL_IDS = [i.strip() for i in os.environ.get("OPENWEBUI_TOOL_IDS", "").split(",") if i.strip()]
+# Un serveur MCP s'écrit « server:mcp:<Connection ID> » (admin -> Intégrations -> la connexion).
+TOOL_IDS = [i.strip() for i in os.environ.get("OPENWEBUI_TOOL_IDS", "server:mcp:student-assistant").split(",")
+            if i.strip()]
 
 # --- Corriger les mots d'électronique que la transcription reconnaît mal ----------------
 # À gauche : ce que la transcription écrit (expression régulière, majuscules ignorées).
